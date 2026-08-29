@@ -283,7 +283,9 @@ impl GitManager {
         // 关闭 autocrlf，避免 Windows 行尾干扰
         let _ = run_git(&self.root_dir, &["config", "--local", "core.autocrlf", "false"]);
 
-        self.add_files(&["-u"])?;
+        // 注意：必须用 -A（--all）而非 -u，否则新增的未跟踪文件（如本次生成的
+        // CHANGELOG.md）不会被暂存进提交。-A 仍会尊重 .gitignore。
+        self.add_files(&["-A"])?;
         self.commit(message)?;
 
         if create_tag {

@@ -317,7 +317,7 @@ impl VersionManager {
                     logger::warn(&format!("Git 操作失败: {}", e));
                 }
             } else {
-                if let Err(e) = self.git_manager.add_files(&["-u"]).and_then(|_| self.git_manager.commit(&commit_message)) {
+                if let Err(e) = self.git_manager.add_files(&["-A"]).and_then(|_| self.git_manager.commit(&commit_message)) {
                     logger::warn(&format!("Git 操作失败: {}", e));
                     result.success = true;
                     return result;
@@ -536,7 +536,7 @@ impl VersionManager {
         };
         if tag && !packages_slice.is_empty() {
             let packages = packages_slice.to_vec();
-            if let Err(e) = self.git_manager.add_files(&["-u"]).and_then(|_| self.git_manager.commit(commit_message)) {
+            if let Err(e) = self.git_manager.add_files(&["-A"]).and_then(|_| self.git_manager.commit(commit_message)) {
                 logger::warn(&format!("Git 操作失败: {}", e));
                 return;
             }
