@@ -1,3 +1,9 @@
+
+## [0.1.2] - 2026-08-29
+### 🔧 工具变更
+
+- [f874784](/-/commit/f874784eb794e5b925e8e97b59338d8bfa7e7c78) 工具(Cargo.lock): release rbump v0.1.1, add getting started doc (Cargo.lock, README.md, docs/GETTING-STARTED.md)
+
 # Changelog
 
 ## [0.1.1] - 2026-08-29
