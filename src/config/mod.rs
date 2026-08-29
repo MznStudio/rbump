@@ -1,0 +1,137 @@
+pub mod schema;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+
+use crate::types::Config;
+
+/// 支持的配置文件候选名（按优先级）。仅 TOML / YAML，明确不支持 JS 生态配置格式。
+pub const CONFIG_CANDIDATES: &[&str] = &[
+    ".rbump.config.toml",
+    ".rbump.config.yaml",
+    ".rbump.config.yml",
+];
+
+/// 加载配置：
+/// 1. 若设置了 `RBUMP_CONFIG` 环境变量，优先加载该文件；
+/// 2. 否则按 CONFIG_CANDIDATES 顺序在 root_dir 下查找；
+/// 3. 均不存在时返回默认配置。
+pub fn load_config(root_dir: &Path) -> Result<Config> {
+    // 1) 环境变量显式指定
+    if let Ok(env_path) = std::env::var("RBUMP_CONFIG") {
+        let p = PathBuf::from(&env_path);
+        if !p.is_absolute() {
+            return load_config_file(&root_dir.join(p));
+        }
+        return load_config_file(&p);
+    }
+
+    // 2) 按候选顺序查找
+    for name in CONFIG_CANDIDATES {
+        let p = root_dir.join(name);
+        if p.is_file() {
+            return load_config_file(&p);
+        }
+    }
+
+    // 3) 默认配置
+    Ok(Config::base())
+}
+
+fn load_config_file(path: &Path) -> Result<Config> {
+    let content = fs::read_to_string(path)
+        .with_context(|| format!("读取文件失败 {}", path.display()))?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+
+    let mut config: Config = match ext {
+        "toml" => toml::from_str(&content)
+            .with_context(|| format!("配置文件解析失败（TOML）: {}", path.display()))?,
+        "yaml" | "yml" => serde_yaml::from_str(&content)
+            .with_context(|| format!("配置文件解析失败（YAML）: {}", path.display()))?,
+        other => {
+            return Err(anyhow::anyhow!(
+                "不支持的配置文件格式: .{}（仅支持 .toml / .yaml / .yml）",
+                other
+            ))
+        }
+    };
+
+    config.used_config_path = Some(path.to_path_buf());
+    schema::validate_config(&config)?;
+    Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_load_toml() {
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(".rbump.config.toml"),
+            r#"
+[packagePaths]
+default = "package.json"
+cli = "packages/cli/package.json"
+
+[git]
+tagPrefix = "v"
+push = false
+"#,
+        )
+        .unwrap();
+
+        let config = load_config(&dir).unwrap();
+        assert_eq!(config.package_paths.len(), 2);
+        assert_eq!(config.package_paths.get("cli").unwrap(), "packages/cli/package.json");
+        assert!(!config.git.push());
+        assert_eq!(config.git.tag_prefix(), "v");
+        assert!(config.used_config_path.is_some());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_load_yaml() {
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-yaml-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(".rbump.config.yaml"),
+            "packagePaths:\n  default: package.json\ngit:\n  autoCommit: false\n",
+        )
+        .unwrap();
+
+        let config = load_config(&dir).unwrap();
+        assert_eq!(config.package_paths.len(), 1);
+        assert!(!config.git.auto_commit());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_default_config() {
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-none-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let config = load_config(&dir).unwrap();
+        assert_eq!(config.package_paths.get("default").unwrap(), "package.json");
+        assert!(config.used_config_path.is_none());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_reject_js_config() {
+        // JS 生态配置格式不被识别为有效配置来源
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-js-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(".rbump.config.ts"), "export default {}").unwrap();
+        let config = load_config(&dir).unwrap();
+        // .ts 不在候选列表 → 返回默认配置
+        assert!(config.used_config_path.is_none());
+        fs::remove_dir_all(&dir).ok();
+    }
+}

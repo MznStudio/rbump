@@ -1,0 +1,474 @@
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Parser;
+
+use rbump::cli::args::Cli;
+use rbump::cli::errors::display_error;
+use rbump::cli::interactive::{confirm_continue, select_version_interactive};
+use rbump::core::git::GitManager;
+use rbump::core::provider::{VersionProvider, NodeVersionProvider, RustVersionProvider};
+use rbump::core::version::VersionManager;
+use rbump::types::*;
+use rbump::{config, utils};
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    utils::logger::set_verbose(cli.verbose);
+
+    match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            display_error(&e);
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run(mut cli: Cli) -> anyhow::Result<ExitCode> {
+    let cwd = std::env::current_dir()?;
+
+    // 智能解析：单个位置参数是版本类型时（如 `rbump patch`），视为类型而非包名
+    if cli.r#type.is_none() {
+        if let Some(p) = &cli.package {
+            if !utils::path::is_path_like(p) {
+                if let Ok(t) = p.parse::<ReleaseType>() {
+                    cli.r#type = Some(t);
+                    cli.package = None;
+                }
+            }
+        }
+    }
+
+    // ── Rust 模式（--rust）────────────────────────────────────────────
+    if cli.rust {
+        return run_rust_mode(cli, &cwd);
+    }
+
+    // ── 路径模式（首个参数是路径）─────────────────────────────────────
+    let path_mode = cli
+        .package
+        .as_deref()
+        .map(|a| !a.is_empty() && utils::path::is_path_like(a))
+        .unwrap_or(false);
+    if path_mode {
+        let arg = cli.package.clone().unwrap_or_default();
+        return run_path_mode(cli, &cwd, &arg);
+    }
+
+    // ── 配置模式（默认）───────────────────────────────────────────────
+    run_config_mode(cli, &cwd)
+}
+
+/// 脏工作区检查：确认或中止
+fn ensure_clean_or_confirm(cli: &Cli, root_dir: &Path) -> anyhow::Result<()> {
+    let git_manager = GitManager::new(root_dir);
+    if !git_manager.has_uncommitted_changes() {
+        return Ok(());
+    }
+
+    if cli.allow_uncommitted {
+        utils::logger::warn("警告: 存在未提交的 Git 更改，您选择了忽略此检查。请注意这可能导致不一致的版本状态。");
+        return Ok(());
+    }
+
+    // dry-run 不落盘，仅提示不阻断
+    if cli.dry_run {
+        utils::logger::warn("警告: 检测到未提交的 Git 更改（dry-run 模式不会实际写入，继续预览）");
+        return Ok(());
+    }
+
+    utils::logger::warn("警告: 检测到未提交的 Git 更改");
+
+    // 非交互环境（stdin 非 TTY）：默认中止
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!(
+            "存在未提交的 Git 更改。使用 --allow-uncommitted/-u 忽略检查，或先提交/暂存更改"
+        );
+    }
+
+    if !confirm_continue(cli.dry_run)? {
+        utils::logger::info("操作已取消");
+        std::process::exit(0);
+    }
+
+    Ok(())
+}
+
+fn build_update_options(cli: &Cli, config: &Config) -> UpdateOptions {
+    UpdateOptions {
+        dry_run: cli.dry_run || config.defaults.dry_run.unwrap_or(false),
+        verbose: cli.verbose || config.defaults.verbose.unwrap_or(false),
+        custom_version: cli.custom.clone(),
+        auto_commit: Some(cli.effective_auto_commit(config)),
+        push: Some(cli.effective_push(config)),
+        publish: cli.publish || config.defaults.publish.unwrap_or(false),
+        tag: Some(cli.effective_tag(config)),
+        tag_prefix: Some(cli.effective_tag_prefix(config)),
+        changelog: Some(cli.effective_changelog(config)),
+        is_batch_mode: false,
+        package_version_selections: None,
+    }
+}
+
+/// 渲染预览（对齐 renderPreview）
+fn render_preview(preview: &PreviewResult) {
+    utils::logger::plain("🔍 Dry-run 模式 - 以下操作将被执行:\n");
+    for pkg in &preview.packages {
+        utils::logger::plain(&format!("  📦 {}", pkg.name));
+        utils::logger::plain(&format!("     当前版本: {}", pkg.old_version));
+        utils::logger::plain(&format!("     新版本:   {}", pkg.new_version));
+        utils::logger::plain(&format!("     Tag:      {}", pkg.tag_name));
+        utils::logger::plain(&format!(
+            "     CHANGELOG: {}",
+            if pkg.changelog_enabled {
+                "是".to_string()
+            } else if pkg.is_default_package {
+                "否（配置禁用）".to_string()
+            } else {
+                "跳过（子包）".to_string()
+            }
+        ));
+        utils::logger::plain("");
+    }
+    utils::logger::plain(&format!("     Git Commit: {}", if preview.auto_commit { "是" } else { "否" }));
+    utils::logger::plain(&format!("     Git Push: {}", if preview.push { "是" } else { "否" }));
+    utils::logger::plain(&format!("     Publish: {}", if preview.publish { "是" } else { "否" }));
+    utils::logger::plain("\n✅ 以上为预览，未执行任何实际操作");
+}
+
+/// 执行更新（dry-run 走预览，否则执行并汇报）
+fn execute_update(
+    cli: &Cli,
+    manager: &mut VersionManager,
+    package: &str,
+    release_type: ReleaseType,
+    options: UpdateOptions,
+) -> anyhow::Result<ExitCode> {
+    if cli.dry_run {
+        let preview = manager.preview_update(package, release_type, &options)?;
+        render_preview(&preview);
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let result = manager.update_version(package, release_type, &options);
+
+    if !result.success {
+        if let Some(err) = &result.error {
+            display_error(&anyhow::anyhow!(err.clone()));
+            return Ok(ExitCode::from(1));
+        }
+    }
+
+    if !result.published_packages.is_empty() {
+        utils::logger::success(&format!("已发布: {}", result.published_packages.join(", ")));
+    }
+    utils::logger::success("版本更新完成");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Rust 项目模式
+fn run_rust_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
+    let root_dir: PathBuf = match &cli.package {
+        Some(p) if utils::path::is_path_like(p) && !p.is_empty() => {
+            let resolved = utils::path::resolve(cwd, p);
+            if !resolved.is_dir() {
+                anyhow::bail!("路径 \"{}\" 不存在", p);
+            }
+            utils::logger::info(&format!("切换到项目路径: {}", resolved.display()));
+            resolved
+        }
+        _ => cwd.to_path_buf(),
+    };
+
+    let cargo_toml = root_dir.join("Cargo.toml");
+    if !cargo_toml.is_file() {
+        anyhow::bail!("Cargo.toml 文件不存在于路径 \"{}\"\n💡 请确保指定的路径是 Rust 项目根目录", root_dir.display());
+    }
+
+    let provider = RustVersionProvider;
+    let info = provider.get_package_info(&cargo_toml)?;
+    let package_name = if info.name.is_empty() { "rust".to_string() } else { info.name };
+
+    let mut project_config = Config::base();
+    project_config.package_paths.clear();
+    project_config
+        .package_paths
+        .insert(package_name.clone(), cargo_toml.to_string_lossy().to_string());
+    project_config.git.auto_commit = Some(!cli.no_commit);
+    project_config.git.push = Some(!cli.no_push);
+    project_config.git.tag = Some(!cli.no_tag);
+    project_config.git.changelog = Some(!cli.no_changelog);
+    project_config.defaults.release_type = Some(ReleaseType::Patch);
+
+    ensure_clean_or_confirm(&cli, &root_dir)?;
+
+    let mut manager = VersionManager::new(project_config.clone(), &root_dir, ProjectType::Rust)?;
+
+    let current_version = manager
+        .get_package_version(&package_name)
+        .ok_or_else(|| anyhow::anyhow!("Cargo.toml 文件中未找到 [package] 部分的 version 字段"))?;
+
+    let (release_type, custom) = resolve_selection(&cli, &project_config, &package_name, &current_version)?;
+
+    let mut options = build_update_options(&cli, &project_config);
+    options.custom_version = custom.or(options.custom_version);
+
+    execute_update(&cli, &mut manager, &package_name, release_type, options)
+}
+
+/// 路径模式
+fn run_path_mode(cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<ExitCode> {
+    let resolved = utils::path::resolve(cwd, path_arg);
+    if !resolved.is_dir() {
+        anyhow::bail!("路径 \"{}\" 不存在", path_arg);
+    }
+    utils::logger::info(&format!("切换到项目路径: {}", resolved.display()));
+
+    if cli.rust {
+        // 带 -r 的路径模式等价于 rust 模式
+        return run_rust_mode(cli, cwd);
+    }
+
+    let pkg_json = resolved.join("package.json");
+    if !pkg_json.is_file() {
+        anyhow::bail!(
+            "路径 \"{}\" 中不存在 package.json\n💡 请确保指定的路径是一个有效的 Node.js 项目目录（Rust 项目请加 -r）",
+            path_arg
+        );
+    }
+
+    let provider = NodeVersionProvider;
+    let info = provider.get_package_info(&pkg_json)?;
+    let package_name = if info.name.is_empty() { "default".to_string() } else { info.name };
+
+    // 加载目标目录的配置，然后覆盖 packagePaths 为单包
+    let mut project_config = config::load_config(&resolved)?;
+    project_config.package_paths.clear();
+    project_config
+        .package_paths
+        .insert(package_name.clone(), pkg_json.to_string_lossy().to_string());
+
+    ensure_clean_or_confirm(&cli, &resolved)?;
+
+    let mut manager = VersionManager::new(project_config.clone(), &resolved, ProjectType::Node)?;
+
+    let current_version = manager
+        .get_package_version(&package_name)
+        .ok_or_else(|| anyhow::anyhow!("package.json 中未找到 version 字段"))?;
+
+    let (release_type, custom) = resolve_selection(&cli, &project_config, &package_name, &current_version)?;
+
+    let mut options = build_update_options(&cli, &project_config);
+    options.custom_version = custom.or(options.custom_version);
+
+    execute_update(&cli, &mut manager, &package_name, release_type, options)
+}
+
+/// 配置模式（默认入口）
+fn run_config_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
+    let config = config::load_config(cwd)?;
+
+    if cli.show_config {
+        show_config(&config);
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    // 合并 defaults
+    let mut cli = cli;
+    if !cli.dry_run && config.defaults.dry_run == Some(true) {
+        cli.dry_run = true;
+    }
+    if !cli.publish && config.defaults.publish == Some(true) {
+        cli.publish = true;
+    }
+
+    let package_names: Vec<String> = config.package_paths.keys().cloned().collect();
+
+    // 确定目标包
+    let package = match cli.package.clone().as_deref() {
+        Some("all") => "all".to_string(),
+        Some(p) => {
+            if package_names.contains(&p.to_string()) {
+                p.to_string()
+            } else {
+                // 可能是目录（含 package.json 但未走路径模式判定，如相对名目录）
+                let resolved = utils::path::resolve(cwd, p);
+                let pkg_json = resolved.join("package.json");
+                if resolved.is_dir() && pkg_json.is_file() {
+                    return run_path_mode(cli, cwd, p);
+                }
+                anyhow::bail!(
+                    "无效的包名: {}\n可用的包名: {} 或使用 \"all\" 更新所有包",
+                    p,
+                    package_names.join(", ")
+                );
+            }
+        }
+        None => {
+            if package_names.contains(&"default".to_string()) {
+                "default".to_string()
+            } else if package_names.len() == 1 {
+                package_names[0].clone()
+            } else {
+                anyhow::bail!(
+                    "未指定包名\n可用的包名: {} 或使用 \"all\" 更新所有包",
+                    package_names.join(", ")
+                );
+            }
+        }
+    };
+
+    let project_type = if config
+        .package_paths
+        .values()
+        .any(|p| p.contains("Cargo.toml"))
+    {
+        ProjectType::Rust
+    } else {
+        ProjectType::Node
+    };
+
+    ensure_clean_or_confirm(&cli, cwd)?;
+
+    let mut manager = VersionManager::new(config.clone(), cwd, project_type)?;
+
+    let default_release_type = config.defaults.release_type.unwrap_or(ReleaseType::Patch);
+
+    if package == "all" {
+        return run_batch_all(&cli, &mut manager, &config, default_release_type);
+    }
+
+    let current_version = manager
+        .get_package_version(&package)
+        .ok_or_else(|| anyhow::anyhow!("读取文件失败 {}", package))?;
+
+    let (release_type, custom) = resolve_selection(&cli, &config, &package, &current_version)?;
+
+    let mut options = build_update_options(&cli, &config);
+    options.custom_version = custom.or(options.custom_version);
+
+    execute_update(&cli, &mut manager, &package, release_type, options)
+}
+
+/// 批量更新所有包
+fn run_batch_all(
+    cli: &Cli,
+    manager: &mut VersionManager,
+    config: &Config,
+    default_release_type: ReleaseType,
+) -> anyhow::Result<ExitCode> {
+    let package_names: Vec<String> = manager.package_paths.keys().cloned().collect();
+
+    let mut selections: std::collections::HashMap<String, VersionSelection> = std::collections::HashMap::new();
+
+    if cli.r#type.is_none() && cli.custom.is_none() {
+        // 逐包交互选择
+        for name in &package_names {
+            if let Some(version) = manager.get_package_version(name) {
+                let selection = select_version_interactive(config, name, &version)?;
+                selections.insert(
+                    name.clone(),
+                    VersionSelection {
+                        r#type: selection.r#type,
+                        custom_version: selection.custom_version,
+                    },
+                );
+            }
+        }
+    }
+
+    let mut options = build_update_options(cli, config);
+    options.is_batch_mode = true;
+    if !selections.is_empty() {
+        options.package_version_selections = Some(selections);
+    }
+
+    if cli.dry_run {
+        let preview = manager.preview_update("all", default_release_type, &options)?;
+        render_preview(&preview);
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let result = manager.update_version("all", default_release_type, &options);
+
+    if !result.success {
+        if let Some(err) = &result.error {
+            display_error(&anyhow::anyhow!(err.clone()));
+            return Ok(ExitCode::from(1));
+        }
+    }
+
+    if !result.published_packages.is_empty() {
+        utils::logger::success(&format!("已发布: {}", result.published_packages.join(", ")));
+    }
+    utils::logger::success("所有包版本更新完成");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// 从 CLI 参数或交互式选择中确定版本类型与自定义版本
+fn resolve_selection(
+    cli: &Cli,
+    config: &Config,
+    package_name: &str,
+    current_version: &str,
+) -> anyhow::Result<(ReleaseType, Option<String>)> {
+    if let Some(custom) = &cli.custom {
+        return Ok((ReleaseType::AsIs, Some(custom.clone())));
+    }
+    if let Some(t) = cli.r#type {
+        return Ok((t, None));
+    }
+    // 交互式选择
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!(
+            "未指定版本类型。非交互环境请显式传入类型（如 patch）或使用 --custom <版本>"
+        );
+    }
+    let selection = select_version_interactive(config, package_name, current_version)?;
+    Ok((selection.r#type, selection.custom_version))
+}
+
+/// 打印当前配置（对齐 --show-config）
+fn show_config(config: &Config) {
+    utils::logger::plain("📋 当前加载的配置:\n");
+    match &config.used_config_path {
+        Some(p) => {
+            let name = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+            utils::logger::plain(&format!("  配置文件: {}", name));
+        }
+        None => utils::logger::plain("  配置文件: (默认配置)"),
+    }
+
+    utils::logger::plain("\n📦 包路径:");
+    for (name, path) in &config.package_paths {
+        utils::logger::plain(&format!("  {}: {}", name, path));
+    }
+
+    utils::logger::plain("\n⚙️  默认选项:");
+    utils::logger::plain(&format!(
+        "  releaseType: {}",
+        config.defaults.release_type.map(|t| t.as_str()).unwrap_or("patch")
+    ));
+    utils::logger::plain(&format!("  dryRun: {}", config.defaults.dry_run.unwrap_or(false)));
+    utils::logger::plain(&format!("  verbose: {}", config.defaults.verbose.unwrap_or(false)));
+    utils::logger::plain(&format!(
+        "  allowUncommitted: {}",
+        config.defaults.allow_uncommitted.unwrap_or(false)
+    ));
+    utils::logger::plain(&format!("  publish: {}", config.defaults.publish.unwrap_or(false)));
+
+    utils::logger::plain("\n🔧 Git 选项:");
+    utils::logger::plain(&format!("  commit: {}", config.git.auto_commit()));
+    utils::logger::plain(&format!("  push: {}", config.git.push()));
+    utils::logger::plain(&format!("  tag: {}", config.git.tag()));
+    utils::logger::plain(&format!("  changelog: {}", config.git.changelog()));
+    utils::logger::plain(&format!("  tagPrefix: {}", config.git.tag_prefix()));
+    utils::logger::plain(&format!("  commitMessage: {}", config.git.commit_message()));
+
+    utils::logger::plain("\n🚀 发布选项:");
+    utils::logger::plain(&format!("  command: {}", config.publish.command(ProjectType::Node)));
+    utils::logger::plain(&format!("  skipChecks: {}", config.publish.skip_checks()));
+    utils::logger::plain("");
+}
