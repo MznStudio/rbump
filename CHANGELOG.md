@@ -1,0 +1,11 @@
+# Changelog
+
+## [0.1.1] - 2026-08-29
+### 🩹 修复 Bug
+
+- [3eb024e](/-/commit/3eb024ea9e8539916519e0806223359b200a0d61) 修复(git): 使用 git add -A 以包含新增的 CHANGELOG.md (src/core/git.rs, src/core/version.rs)
+
+### 🔧 工具变更
+
+- [b944191](/-/commit/b944191b649de56993892de830eddb6c33c0b224) 工具(core): 初始化 rbump 项目，完成基础框架与核心功能实现 (.gitignore, Cargo.lock, Cargo.toml, README.md, docs/DEVELOPMENT.md, src/cli/args.rs, src/cli/errors.rs, src/cli/interactive.rs, src/cli/mod.rs, src/config/mod.rs, src/config/schema.rs, src/core/changelog.rs, src/core/git.rs, src/core/mod.rs, src/core/provider.rs, src/core/version.rs, src/lib.rs, src/main.rs, src/types.rs, src/utils/logger.rs, src/utils/mod.rs, src/utils/path.rs, src/utils/security.rs, src/utils/semver.rs, tests/integration_test.rs)
+

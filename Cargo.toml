@@ -1,6 +1,6 @@
 [package]
 name = "rbump"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "企业级版本管理工具（独立 Rust 实现），支持单包和 monorepo 场景"
 license = "MIT"
