@@ -1,3 +1,8 @@
+## [0.1.9] - 2026-12-13
+### 👷 CI/CD
+
+- [31741fb](/-/commit/31741fb5291fc38841d20e0a889c643299b47743) CI(.cnb.yml): 修复 CNB 配置中正式版本 tag 未触发 GitHub 同步的问题 (.cnb.yml, .workbuddy/memory/2026-12-13.md)
+
 ## [0.1.8] - 2026-12-13
 ### 👷 CI/CD
 
