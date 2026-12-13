@@ -30,7 +30,7 @@
         clear_remote: true
         branch: main
         # 仅上传以下文件/目录（逗号分隔）
-        include: 'docs/,src/,tests/,package.json,.gitignore,LICENSE,Cargo.lock,.rbump.config.toml,CHANGELOG.md'
+        include: '.github/,docs/,src/,tests/,package.json,.gitignore,LICENSE,Cargo.lock,.rbump.config.toml,CHANGELOG.md'
         # 排除：内部工作目录
         exclude: ''
 

@@ -1,0 +1,38 @@
+# GitHub 自检：push / PR 触发，只做检查、不发布。
+# 发布仍走 CNB 手动按钮（web_trigger_publish → crates.io）。
+# 与 CNB 发布流水线保持一致：cargo test + cargo clippy -D warnings。
+# 注：暂不启用 cargo fmt --check —— 当前代码库存在历史格式差异，启用会直接失败。
+
+name: CI 自检
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-check:
+    name: Rust 自检（test + clippy）
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: 缓存 Cargo 依赖
+        uses: Swatinem/rust-cache@v2
+
+      - name: 运行测试
+        run: cargo test --all-targets
+
+      - name: Clippy 严格检查
+        run: cargo clippy --all-targets -- -D warnings
