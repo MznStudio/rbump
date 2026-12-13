@@ -1,5 +1,5 @@
-# rbump CI：仅提供「手动发布」入口，不配置 push / tag_push 自动发布。
-# 页面按钮定义在 .cnb/web_trigger.yml，触发事件 web_trigger_publish。
+# rbump CI：发布走手动按钮；推送正式版本 tag 时自动同步 GitHub。
+# 页面按钮定义在 .cnb/web_trigger.yml（web_trigger_publish / web_trigger_github）。
 # 发布包范围见 Cargo.toml [package].include（白名单，CI 配置与工作区文件不进 crate）。
 #
 # 前置条件：发布凭据 CARGO_REGISTRY_TOKEN（crates.io API Token）需满足其一：
@@ -8,11 +8,7 @@
 # 可选输入（按钮点击时填写）：
 #   DRY_RUN=1  只做发布前检查与 cargo publish --dry-run，不真正发布
 
-
-
-
-
-# GitHub 同步流水线（锚点复用：web 手动按钮 与 非 beta tag 推送 共用）
+# GitHub 同步流水线（手动按钮 与 tag 自动同步共用同一份配置）
 .sync_pipeline: &sync_pipeline
   imports: https://cnb.cool/qingshuPrivate/setting/-/blob/main/envs.yml
   stages:
@@ -30,7 +26,7 @@
         clear_remote: true
         branch: main
         # 仅上传以下文件/目录（逗号分隔）
-        include: '.github/,docs/,src/,tests/,package.json,.gitignore,LICENSE,Cargo.lock,.rbump.config.toml,CHANGELOG.md'
+        include: '.github/,docs/,src/,tests/,package.json,.gitignore,LICENSE,Cargo.lock,.rbump.config.toml,*.md'
         # 排除：内部工作目录
         exclude: ''
 
@@ -67,14 +63,13 @@
           cargo publish --allow-dirty
         fi
 
-
-# 推送 v 开头的版本 tag（如 v1.0.0）：自动同步 GitHub + 发布 EdgeOne
-# extglob 排除：tag 名含 beta / bate（含常见大小写变体）的预发布 tag 不触发本流水线（不做操作）
-'v!(*beta*|*bate*|*BETA*|*BATE*|*Beta*|*Bate*)':
+# 推正式版本 tag（rbump@x.y.z，不含 beta/bate 各大小写变体）自动同步 GitHub。
+# globster 语法：'!(*beta*|...)' 匹配所有不含这些子串的 tag 名（含 rbump@ 前缀）。
+'!(*beta*|*bate*|*BETA*|*BATE*|*Beta*|*Bate*)':
   tag_push:
     - *sync_pipeline
 
-# 匹配所有分支名：页面手动按钮
+# 页面手动按钮（发布 crates.io / 同步 GitHub），按钮定义在 .cnb/web_trigger.yml。
 '**':
   web_trigger_publish:
     - *crates_pipeline
