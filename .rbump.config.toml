@@ -8,7 +8,7 @@ default = "Cargo.toml"
 
 [defaults]
 releaseType = "patch"
-dryRun = true
+dryRun = false
 
 [git]
 commitMessage = "chore: bump version to {{newVersion}}"
