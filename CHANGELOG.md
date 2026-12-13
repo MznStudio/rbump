@@ -1,3 +1,13 @@
+## [0.1.11] - 2026-12-13
+### 📦 构建系统
+
+- [9c9e1f8](/-/commit/9c9e1f89a2d08ca17c850749b9215e2665f69b94) 构建(.rbump.config.toml): 升级版本至0.1.10并更新配置 (.rbump.config.toml, CHANGELOG.md, Cargo.toml)
+- [110acc7](/-/commit/110acc7372917c4fbe93c1a175c6c6cd3d593fbc) 构建(.rbump.config.toml): 禁用 rbump 的 dryRun 模式 (.rbump.config.toml)
+
+### 👷 CI/CD
+
+- [6c04052](/-/commit/6c04052aa342dfaae2e4f8fd6629ba20ef376a89) CI(.cnb.yml): 增补Cargo.toml到同步白名单 (.cnb.yml, .workbuddy/memory/2026-12-13.md)
+
 ## [0.1.10] - 2026-12-13
 ### 📦 构建系统
 
