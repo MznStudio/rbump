@@ -27,7 +27,9 @@
           script: cargo test --all-targets
 
         - name: Clippy 严格检查
-          script: cargo clippy --all-targets -- -D warnings
+          script: |
+            rustup component add clippy
+            cargo clippy --all-targets -- -D warnings
 
         - name: 发布（DRY_RUN=1 时仅预演）
           script: |
