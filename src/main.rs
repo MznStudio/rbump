@@ -137,7 +137,7 @@ fn render_preview(preview: &PreviewResult) {
         };
 
         let mut table = Table::new();
-        table.load_style(UTF8_FULL_CONDENSED);
+        table.load_preset(UTF8_FULL_CONDENSED);
         table.set_header(vec!["项目", "值"]);
         table.add_row(vec!["包", &pkg.name]);
         table.add_row(vec!["当前版本", &pkg.old_version]);
@@ -149,7 +149,7 @@ fn render_preview(preview: &PreviewResult) {
 
     let yes_no = |value: bool| if value { "是" } else { "否" };
     let mut summary = Table::new();
-    summary.load_style(UTF8_FULL_CONDENSED);
+    summary.load_preset(UTF8_FULL_CONDENSED);
     summary.set_header(vec!["选项", "值"]);
     summary.add_row(vec!["Git commit", yes_no(preview.auto_commit)]);
     summary.add_row(vec!["Git push", yes_no(preview.push)]);
