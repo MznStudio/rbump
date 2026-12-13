@@ -2,6 +2,12 @@
 
 
 
+
+## [0.1.5] - 2026-12-13
+### 📦 构建系统
+
+- [517fcc0](/-/commit/517fcc04fe8881244d6ff06b1ec7c816cbb2933c) 构建(.cnb.yml): 升级 rbump 版本至 0.1.4 并更新 CNB 配置 (.cnb.yml, .workbuddy/memory/2026-12-13.md, Cargo.lock)
+
 ## [0.1.4] - 2026-12-13
 ### 🚀 新增功能
 
