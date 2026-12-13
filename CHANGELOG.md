@@ -1,3 +1,13 @@
+
+## [0.1.7] - 2026-12-13
+### 🚀 新增功能
+
+- [83c616a](/-/commit/83c616abd35ac3d981d47dc49065cfaa66bf3992) 新增(core): 重构版本管理核心逻辑支持混合项目与统一 tag 命名规则 (.workbuddy/memory/2026-12-13.md, Cargo.lock, README.md, docs/DEVELOPMENT.md, docs/GETTING-STARTED.md, src/cli/args.rs, src/config/mod.rs, src/config/schema.rs, src/core/git.rs, src/core/provider.rs, src/core/version.rs, src/main.rs, tests/integration_test.rs)
+
+### 🩹 修复 Bug
+
+- [67272e3](/-/commit/67272e37b5604c3a50bc698b3a215b3591b0a20d) 修复(changelog): 修复 CHANGELOG 顶部累积空行的问题 (.workbuddy/memory/2026-12-13.md, CHANGELOG.md, src/core/changelog.rs)
+
 ## [0.1.6] - 2026-12-13
 ### 📦 构建系统
 
