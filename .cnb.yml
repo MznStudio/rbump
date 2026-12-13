@@ -19,54 +19,53 @@
     - name: sync to github
       image: docker.cnb.cool/mznjs/docker/github-sync # #tencentcom/git-sync
       settings:
-        target_url: https://github.com/supbose/supbose.github.io.git
+        target_url: https://github.com/MznStudio/rbump.git
         auth_type: https
-        username: ${GITHUB_USERNAME}
-        password: ${GITHUB_TOKEN}
-        git_user: ${GITHUB_USERNAME}
-        git_email: ${GITHUB_USERMAIL}
+        username: ${GITHUB_MZN_USERNAME}
+        password: ${GITHUB_MZN_TOKEN}
+        git_user: ${GITHUB_MZN_USERNAME}
+        git_email: ${GITHUB_MZN_USERMAIL}
         git_commit: false
         force_commit: true
         clear_remote: true
         branch: main
         # 仅上传以下文件/目录（逗号分隔）
-        include: '.github/,docs/,netlify/,theme,*.md,package.json,.gitignore,LICENSE,netlify.toml'
-        # 排除：内部工作目录（.workbuddy/ 下的 skill 与工作日志仅在 CNB 仓库分发，不外发公开 GitHub）、
-        #       备份/评估报告、私有配置与各类临时产物
-        exclude: '文档写作约定.md,CHANGELOG.md,.workbuddy/,样式布局色彩评估报告.md,配色体检报告.md,主题改造-方案A-B控制台.md,theme.bak,theme.old/,page.md,.vscode/,dist/,.git,node_modules/,*.log,Dockerfile,.env.local,tmp/,.cnb/,.cnb.yml,.trae/,package-lock.json,design-previews/,shots/,.dumate/,_archive/'
+        include: 'docs/,src/,tests/,package.json,.gitignore,LICENSE,Cargo.lock,.rbump.config.toml,CHANGELOG.md'
+        # 排除：内部工作目录
+        exclude: ''
 
 .crates_pipeline: &crates_pipeline
-    - name: 手动发布到 crates.io
-      imports:
-        - https://cnb.cool/qingshuPrivate/setting/-/blob/main/envs.yml
-      docker:
-        image: docker.cnb.cool/examples/language/rust-1.87
-      stages:
-        - name: 校验发布凭据
-          script: |
-            if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-              echo "缺少 CARGO_REGISTRY_TOKEN，请在仓库设置中配置 crates.io API Token"
-              exit 1
-            fi
-            echo "凭据已配置，目标：crates.io"
+  name: 手动发布到 crates.io
+  imports:
+    - https://cnb.cool/qingshuPrivate/setting/-/blob/main/envs.yml
+  docker:
+    image: docker.cnb.cool/examples/language/rust-1.87
+  stages:
+    - name: 校验发布凭据
+      script: |
+        if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+          echo "缺少 CARGO_REGISTRY_TOKEN，请在仓库设置中配置 crates.io API Token"
+          exit 1
+        fi
+        echo "凭据已配置，目标：crates.io"
 
-        - name: 运行测试
-          script: cargo test --all-targets
+    - name: 运行测试
+      script: cargo test --all-targets
 
-        - name: Clippy 严格检查
-          script: |
-            rustup component add clippy
-            cargo clippy --all-targets -- -D warnings
+    - name: Clippy 严格检查
+      script: |
+        rustup component add clippy
+        cargo clippy --all-targets -- -D warnings
 
-        - name: 发布（DRY_RUN=1 时仅预演）
-          script: |
-            cargo login "$CARGO_REGISTRY_TOKEN"
-            if [ "${DRY_RUN:-0}" = "1" ]; then
-              echo "DRY_RUN=1，执行 cargo publish --dry-run"
-              cargo publish --dry-run --allow-dirty
-            else
-              cargo publish --allow-dirty
-            fi
+    - name: 发布（DRY_RUN=1 时仅预演）
+      script: |
+        cargo login "$CARGO_REGISTRY_TOKEN"
+        if [ "${DRY_RUN:-0}" = "1" ]; then
+          echo "DRY_RUN=1，执行 cargo publish --dry-run"
+          cargo publish --dry-run --allow-dirty
+        else
+          cargo publish --allow-dirty
+        fi
 
 
 # 推送 v 开头的版本 tag（如 v1.0.0）：自动同步 GitHub + 发布 EdgeOne
