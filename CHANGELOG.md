@@ -1,3 +1,8 @@
+## [0.1.8] - 2026-12-13
+### 👷 CI/CD
+
+- [cd9212e](/-/commit/cd9212eee3529d7c5a6d14c6323e29c28483a669) CI(.cnb.yml): 添加 GitHub Actions 自检工作流并同步配置 (.cnb.yml, .cnb/web_trigger.yml, .github/workflows/ci.yml, .workbuddy/memory/2026-12-13.md)
+
 ## [0.1.8-beta.1] - 2026-12-13
 ### 👷 CI/CD
 
