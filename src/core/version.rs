@@ -473,15 +473,18 @@ impl VersionManager {
                     .map(|p| p.to_path_buf())
                     .unwrap_or_else(|| self.root_dir.clone());
 
-                logger::info(&format!("\n正在发布 {}...", pkg.name));
+                let progress = logger::spinner(format!("正在发布 {}...", pkg.name));
                 logger::debug(&format!("执行: {} (目录: {})", publish_command, pkg_dir.display()));
 
                 let program = publish_command.split_whitespace().next().unwrap_or(&publish_command).to_string();
-                let status = Command::new(&program)
+                let status_result = Command::new(&program)
                     .args(publish_command.split_whitespace().skip(1))
                     .current_dir(&pkg_dir)
-                    .status()
-                    .map_err(|e| anyhow!("无法启动发布命令: {}", e))?;
+                    .status();
+                if let Some(progress) = &progress {
+                    progress.finish_and_clear();
+                }
+                let status = status_result.map_err(|e| anyhow!("无法启动发布命令: {}", e))?;
 
                 if !status.success() {
                     return Err(anyhow!("发布失败 {}: 退出码 {:?}", pkg.name, status.code()));

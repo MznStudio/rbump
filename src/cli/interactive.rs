@@ -1,7 +1,21 @@
+use console::{style, Style};
+use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Confirm, Input, Select};
 
 use crate::types::{Config, ReleaseType, VersionSelection};
 use crate::utils::semver as sv;
+
+/// 统一的交互主题（颜色由 main 中的全局 console 开关按 TTY / NO_COLOR 降级）
+fn theme() -> ColorfulTheme {
+    ColorfulTheme {
+        prompt_prefix: style("rbump".to_string()).for_stderr().cyan().bold(),
+        prompt_suffix: style("›".to_string()).for_stderr().dim(),
+        active_item_prefix: style("›".to_string()).for_stderr().green().bold(),
+        active_item_style: Style::new().for_stderr().cyan().bold(),
+        values_style: Style::new().for_stderr().green(),
+        ..ColorfulTheme::default()
+    }
+}
 
 /// 展示用的候选版本（对齐 interactive.ts 的 choices 文案）
 fn preview_of(current: &str, t: ReleaseType) -> String {
@@ -65,7 +79,8 @@ pub fn select_version_interactive(
         .map(|rt| types.iter().position(|t| *t == rt).unwrap_or(2))
         .unwrap_or(2);
 
-    let selection = Select::new()
+    let theme = theme();
+    let selection = Select::with_theme(&theme)
         .with_prompt(format!(
             "[{}] Current version {}",
             display_name, current_version
@@ -76,7 +91,7 @@ pub fn select_version_interactive(
 
     if selection == types.len() {
         // custom
-        let custom: String = Input::<String>::new()
+        let custom: String = Input::with_theme(&theme)
             .with_prompt("Enter custom version")
             .validate_with(|input: &String| {
                 if sv::is_valid_version(input) {
@@ -105,7 +120,8 @@ pub fn confirm_continue(dry_run: bool) -> anyhow::Result<bool> {
     } else {
         "是否提交这些更改并继续?"
     };
-    Confirm::new()
+    let theme = theme();
+    Confirm::with_theme(&theme)
         .with_prompt(message)
         .default(true)
         .interact()

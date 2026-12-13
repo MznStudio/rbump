@@ -1,0 +1,37 @@
+# rbump CI：仅提供「手动发布」入口，不配置 push / tag_push 自动发布。
+# 页面按钮定义在 .cnb/web_trigger.yml，触发事件 web_trigger_publish。
+#
+# 前置条件：在仓库「设置 → 环境变量」中配置 Secret：
+#   CARGO_REGISTRY_TOKEN  crates.io API Token（cargo publish 凭据）
+# 可选输入（按钮点击时填写）：
+#   DRY_RUN=1  只做发布前检查与 cargo publish --dry-run，不真正发布
+
+"**":
+  web_trigger_publish:
+    - name: 手动发布到 crates.io
+      docker:
+        image: docker.cnb.cool/examples/language/rust-1.87
+      stages:
+        - name: 校验发布凭据
+          script: |
+            if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+              echo "缺少 CARGO_REGISTRY_TOKEN，请在仓库设置中配置 crates.io API Token"
+              exit 1
+            fi
+            echo "凭据已配置，目标：crates.io"
+
+        - name: 运行测试
+          script: cargo test --all-targets
+
+        - name: Clippy 严格检查
+          script: cargo clippy --all-targets -- -D warnings
+
+        - name: 发布（DRY_RUN=1 时仅预演）
+          script: |
+            cargo login "$CARGO_REGISTRY_TOKEN"
+            if [ "${DRY_RUN:-0}" = "1" ]; then
+              echo "DRY_RUN=1，执行 cargo publish --dry-run"
+              cargo publish --dry-run --allow-dirty
+            else
+              cargo publish --allow-dirty
+            fi

@@ -14,6 +14,14 @@ use rbump::types::*;
 use rbump::{config, utils};
 
 fn main() -> ExitCode {
+    // console 在 Windows 当前版本不检查 NO_COLOR / CLICOLOR=0，这里显式兜底
+    if std::env::var_os("NO_COLOR").is_some()
+        || std::env::var("CLICOLOR").ok().as_deref() == Some("0")
+    {
+        console::set_colors_enabled(false);
+        console::set_colors_enabled_stderr(false);
+    }
+
     let cli = Cli::parse();
     utils::logger::set_verbose(cli.verbose);
 
@@ -114,28 +122,41 @@ fn build_update_options(cli: &Cli, config: &Config) -> UpdateOptions {
 
 /// 渲染预览（对齐 renderPreview）
 fn render_preview(preview: &PreviewResult) {
-    utils::logger::plain("🔍 Dry-run 模式 - 以下操作将被执行:\n");
+    use comfy_table::{presets::UTF8_FULL_CONDENSED, Table};
+
+    utils::logger::heading("rbump · dry-run");
+    utils::logger::muted("以下操作将被执行（未实际写入）\n");
+
     for pkg in &preview.packages {
-        utils::logger::plain(&format!("  📦 {}", pkg.name));
-        utils::logger::plain(&format!("     当前版本: {}", pkg.old_version));
-        utils::logger::plain(&format!("     新版本:   {}", pkg.new_version));
-        utils::logger::plain(&format!("     Tag:      {}", pkg.tag_name));
-        utils::logger::plain(&format!(
-            "     CHANGELOG: {}",
-            if pkg.changelog_enabled {
-                "是".to_string()
-            } else if pkg.is_default_package {
-                "否（配置禁用）".to_string()
-            } else {
-                "跳过（子包）".to_string()
-            }
-        ));
-        utils::logger::plain("");
+        let changelog = if pkg.changelog_enabled {
+            "是"
+        } else if pkg.is_default_package {
+            "否（配置禁用）"
+        } else {
+            "跳过（子包）"
+        };
+
+        let mut table = Table::new();
+        table.load_style(UTF8_FULL_CONDENSED);
+        table.set_header(vec!["项目", "值"]);
+        table.add_row(vec!["包", &pkg.name]);
+        table.add_row(vec!["当前版本", &pkg.old_version]);
+        table.add_row(vec!["新版本", &pkg.new_version]);
+        table.add_row(vec!["Tag", &pkg.tag_name]);
+        table.add_row(vec!["CHANGELOG", changelog]);
+        println!("{table}\n");
     }
-    utils::logger::plain(&format!("     Git Commit: {}", if preview.auto_commit { "是" } else { "否" }));
-    utils::logger::plain(&format!("     Git Push: {}", if preview.push { "是" } else { "否" }));
-    utils::logger::plain(&format!("     Publish: {}", if preview.publish { "是" } else { "否" }));
-    utils::logger::plain("\n✅ 以上为预览，未执行任何实际操作");
+
+    let yes_no = |value: bool| if value { "是" } else { "否" };
+    let mut summary = Table::new();
+    summary.load_style(UTF8_FULL_CONDENSED);
+    summary.set_header(vec!["选项", "值"]);
+    summary.add_row(vec!["Git commit", yes_no(preview.auto_commit)]);
+    summary.add_row(vec!["Git push", yes_no(preview.push)]);
+    summary.add_row(vec!["Publish", yes_no(preview.publish)]);
+    println!("{summary}\n");
+
+    utils::logger::success("以上为预览，未执行任何实际操作");
 }
 
 /// 执行更新（dry-run 走预览，否则执行并汇报）
@@ -398,10 +419,15 @@ fn run_batch_all(
 
         let mut updated_packages: Vec<UpdatedPackage> = Vec::new();
         let mut errors = 0usize;
-        for name in &package_names {
+        let total = package_names.len();
+        let progress = utils::logger::spinner("批量更新中...".to_string());
+        for (index, name) in package_names.iter().enumerate() {
             let Some(selection) = selections.get(name) else {
                 continue;
             };
+            if let Some(progress) = &progress {
+                progress.set_message(format!("更新 {}/{}: {}", index + 1, total, name));
+            }
             let mut opts = base_options.clone();
             opts.custom_version = selection.custom_version.clone();
             let result = manager.update_version(name, selection.r#type, &opts);
@@ -413,6 +439,9 @@ fn run_batch_all(
                     display_error(&anyhow::anyhow!(err.clone()));
                 }
             }
+        }
+        if let Some(progress) = &progress {
+            progress.finish_and_clear();
         }
 
         if errors > 0 {
@@ -442,7 +471,11 @@ fn run_batch_all(
         return Ok(ExitCode::SUCCESS);
     }
 
+    let progress = utils::logger::spinner("批量更新中...".to_string());
     let result = manager.update_version("all", default_release_type, &options);
+    if let Some(progress) = &progress {
+        progress.finish_and_clear();
+    }
 
     if !result.success {
         if let Some(err) = &result.error {
