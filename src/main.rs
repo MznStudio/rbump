@@ -225,7 +225,7 @@ fn run_rust_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
 
     ensure_clean_or_confirm(&cli, &root_dir)?;
 
-    let mut manager = VersionManager::new(project_config.clone(), &root_dir, ProjectType::Rust)?;
+    let mut manager = VersionManager::new(project_config.clone(), &root_dir)?;
 
     let current_version = manager
         .get_package_version(&package_name)
@@ -240,7 +240,7 @@ fn run_rust_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
 }
 
 /// 路径模式
-fn run_path_mode(cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<ExitCode> {
+fn run_path_mode(mut cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<ExitCode> {
     let resolved = utils::path::resolve(cwd, path_arg);
     if !resolved.is_dir() {
         anyhow::bail!("路径 \"{}\" 不存在", path_arg);
@@ -265,15 +265,29 @@ fn run_path_mode(cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<ExitCod
     let package_name = if info.name.is_empty() { "default".to_string() } else { info.name };
 
     // 加载目标目录的配置，然后覆盖 packagePaths 为单包
-    let mut project_config = config::load_config(&resolved)?;
+    // 路径模式允许配置只写 defaults / git / publish，不强制 packagePaths
+    let mut project_config = config::load_config_for_path_mode(&resolved)?;
+    if !cli.dry_run && project_config.defaults.dry_run == Some(true) {
+        cli.dry_run = true;
+    }
+    if !cli.publish && project_config.defaults.publish == Some(true) {
+        cli.publish = true;
+    }
     project_config.package_paths.clear();
     project_config
         .package_paths
         .insert(package_name.clone(), pkg_json.to_string_lossy().to_string());
 
+    // show-config 在 Node 路径模式下同样生效：展示覆盖后的实际配置，
+    // 且先于脏工作区检查返回，避免与版本更新流程耦合。
+    if cli.show_config {
+        show_config(&project_config);
+        return Ok(ExitCode::SUCCESS);
+    }
+
     ensure_clean_or_confirm(&cli, &resolved)?;
 
-    let mut manager = VersionManager::new(project_config.clone(), &resolved, ProjectType::Node)?;
+    let mut manager = VersionManager::new(project_config.clone(), &resolved)?;
 
     let current_version = manager
         .get_package_version(&package_name)
@@ -341,19 +355,10 @@ fn run_config_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
         }
     };
 
-    let project_type = if config
-        .package_paths
-        .values()
-        .any(|p| p.contains("Cargo.toml"))
-    {
-        ProjectType::Rust
-    } else {
-        ProjectType::Node
-    };
-
     ensure_clean_or_confirm(&cli, cwd)?;
 
-    let mut manager = VersionManager::new(config.clone(), cwd, project_type)?;
+    // 生态类型按每个包路径判定（见 provider::project_type_for_path），不再全局推断
+    let mut manager = VersionManager::new(config.clone(), cwd)?;
 
     let default_release_type = config.defaults.release_type.unwrap_or(ReleaseType::Patch);
 
@@ -454,6 +459,7 @@ fn run_batch_all(
                 cli.effective_push(config),
                 Some(&updated_packages),
                 cli.effective_tag(config),
+                &cli.effective_tag_prefix(config),
             );
         }
 
@@ -516,42 +522,56 @@ fn resolve_selection(
 
 /// 打印当前配置（对齐 --show-config）
 fn show_config(config: &Config) {
-    utils::logger::plain("📋 当前加载的配置:\n");
-    match &config.used_config_path {
-        Some(p) => {
-            let name = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-            utils::logger::plain(&format!("  配置文件: {}", name));
-        }
-        None => utils::logger::plain("  配置文件: (默认配置)"),
-    }
+    use comfy_table::{presets::UTF8_FULL_CONDENSED, Table};
 
-    utils::logger::plain("\n📦 包路径:");
+    utils::logger::heading("rbump · 当前配置");
+
+    let config_path = match &config.used_config_path {
+        Some(p) => p.to_string_lossy().to_string(),
+        None => "(默认配置)".to_string(),
+    };
+
+    let mut basic = Table::new();
+    basic
+        .load_preset(UTF8_FULL_CONDENSED)
+        .set_header(vec!["项", "值"])
+        .add_row(vec!["配置文件", &config_path]);
+
     for (name, path) in &config.package_paths {
-        utils::logger::plain(&format!("  {}: {}", name, path));
+        basic.add_row(vec!["包路径", &format!("{} = {}", name, path)]);
     }
 
-    utils::logger::plain("\n⚙️  默认选项:");
-    utils::logger::plain(&format!(
-        "  releaseType: {}",
-        config.defaults.release_type.map(|t| t.as_str()).unwrap_or("patch")
-    ));
-    utils::logger::plain(&format!("  dryRun: {}", config.defaults.dry_run.unwrap_or(false)));
-    utils::logger::plain(&format!("  verbose: {}", config.defaults.verbose.unwrap_or(false)));
-    utils::logger::plain(&format!(
-        "  allowUncommitted: {}",
-        config.defaults.allow_uncommitted.unwrap_or(false)
-    ));
-    utils::logger::plain(&format!("  publish: {}", config.defaults.publish.unwrap_or(false)));
+    basic.add_row(vec![
+        "releaseType",
+        config.defaults.release_type.map(|t| t.as_str()).unwrap_or("patch"),
+    ]);
+    for (label, value) in [
+        ("dryRun", config.defaults.dry_run.unwrap_or(false)),
+        ("verbose", config.defaults.verbose.unwrap_or(false)),
+        ("allowUncommitted", config.defaults.allow_uncommitted.unwrap_or(false)),
+        ("publish", config.defaults.publish.unwrap_or(false)),
+        ("commit", config.git.auto_commit()),
+        ("push", config.git.push()),
+        ("tag", config.git.tag()),
+        ("changelog", config.git.changelog()),
+    ] {
+        basic.add_row(vec![label, if value { "是" } else { "否" }]);
+    }
+    basic.add_row(vec!["tagPrefix", config.git.tag_prefix()]);
+    basic.add_row(vec!["commitMessage", config.git.commit_message()]);
+    println!("{basic}\n");
 
-    utils::logger::plain("\n🔧 Git 选项:");
-    utils::logger::plain(&format!("  commit: {}", config.git.auto_commit()));
-    utils::logger::plain(&format!("  push: {}", config.git.push()));
-    utils::logger::plain(&format!("  tag: {}", config.git.tag()));
-    utils::logger::plain(&format!("  changelog: {}", config.git.changelog()));
-    utils::logger::plain(&format!("  tagPrefix: {}", config.git.tag_prefix()));
-    utils::logger::plain(&format!("  commitMessage: {}", config.git.commit_message()));
-
-    utils::logger::plain("\n🚀 发布选项:");
-    utils::logger::plain(&format!("  command: {}", config.publish.command(ProjectType::Node)));
-    utils::logger::plain("");
+    // 发布命令按每个包实际的项目类型显示；显式 command 为所有包共用
+    let mut publish = Table::new();
+    publish
+        .load_preset(UTF8_FULL_CONDENSED)
+        .set_header(vec!["包", "发布命令"]);
+    for (name, path) in &config.package_paths {
+        let project_type = rbump::core::provider::project_type_for_path(path);
+        publish.add_row(vec![name, config.publish.command(project_type)]);
+    }
+    if config.package_paths.is_empty() {
+        publish.add_row(vec!["(无包路径)", config.publish.command(ProjectType::Node)]);
+    }
+    println!("{publish}");
 }

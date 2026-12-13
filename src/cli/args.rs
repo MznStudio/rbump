@@ -110,7 +110,3 @@ pub const HELP_FOOTER: &str = r#"
 配置: 仅支持 .rbump.config.toml / .rbump.config.yaml（可用 RBUMP_CONFIG 显式指定）
 "#;
 
-pub fn print_help_footer() {
-    crate::utils::logger::plain(HELP_FOOTER);
-}
-

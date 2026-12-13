@@ -131,6 +131,39 @@ pub fn provider_for(project_type: ProjectType) -> Box<dyn VersionProvider> {
     }
 }
 
+/// 按包文件路径判定项目类型（支持同一仓库中 Node / Rust 包混用）。
+/// 以文件名为准：`Cargo.toml` → Rust，其余按 `package.json` → Node，兜底用子串匹配。
+pub fn project_type_for_path(path: &str) -> ProjectType {
+    match Path::new(path).file_name().and_then(|n| n.to_str()) {
+        Some("Cargo.toml") => ProjectType::Rust,
+        Some("package.json") => ProjectType::Node,
+        _ if path.contains("Cargo.toml") => ProjectType::Rust,
+        _ => ProjectType::Node,
+    }
+}
+
+/// 按包文件路径构造 provider
+pub fn provider_for_path(path: &str) -> Box<dyn VersionProvider> {
+    provider_for(project_type_for_path(path))
+}
+
+/// 统一的 tag 命名：自定义前缀（非 v）时所有包都用 `{prefix}{version}`，
+/// 否则沿用各 provider 的默认规则（Node 主包 `v{ver}`、子包 `name@ver`、Rust `name@ver`）。
+/// 冲突检测、预览与实际打 tag 必须共用此函数，避免三者规则不一致。
+pub fn tag_name_for(
+    project_type: ProjectType,
+    pkg_name: &str,
+    version: &str,
+    is_default_package: bool,
+    tag_prefix: &str,
+) -> String {
+    if tag_prefix == "v" {
+        provider_for(project_type).default_tag_format(pkg_name, version, is_default_package)
+    } else {
+        format!("{}{}", tag_prefix, version)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +218,24 @@ mod tests {
         assert!(updated.contains("edition = \"2024\""));
         assert!(updated.contains("version = \"0.0.23\""));
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_project_type_for_path() {
+        assert_eq!(project_type_for_path("Cargo.toml"), ProjectType::Rust);
+        assert_eq!(project_type_for_path("packages/a/Cargo.toml"), ProjectType::Rust);
+        assert_eq!(project_type_for_path("./Cargo.toml"), ProjectType::Rust);
+        assert_eq!(project_type_for_path("package.json"), ProjectType::Node);
+        assert_eq!(project_type_for_path("packages/a/package.json"), ProjectType::Node);
+    }
+
+    #[test]
+    fn test_tag_name_for() {
+        assert_eq!(tag_name_for(ProjectType::Node, "demo", "1.0.0", true, "v"), "v1.0.0");
+        assert_eq!(tag_name_for(ProjectType::Node, "cli", "1.0.0", false, "v"), "cli@1.0.0");
+        assert_eq!(tag_name_for(ProjectType::Rust, "demo", "1.0.0", true, "v"), "demo@1.0.0");
+        assert_eq!(tag_name_for(ProjectType::Rust, "demo", "1.0.0", false, "v"), "demo@1.0.0");
+        assert_eq!(tag_name_for(ProjectType::Rust, "demo", "1.0.0", true, "release-"), "release-1.0.0");
     }
 
     #[test]

@@ -19,20 +19,29 @@ pub const CONFIG_CANDIDATES: &[&str] = &[
 /// 2. 否则按 CONFIG_CANDIDATES 顺序在 root_dir 下查找；
 /// 3. 均不存在时返回默认配置。
 pub fn load_config(root_dir: &Path) -> Result<Config> {
+    load_config_impl(root_dir, true)
+}
+
+/// 路径模式专用：包路径由 CLI 参数给出，配置中允许不写 packagePaths。
+pub fn load_config_for_path_mode(root_dir: &Path) -> Result<Config> {
+    load_config_impl(root_dir, false)
+}
+
+fn load_config_impl(root_dir: &Path, require_packages: bool) -> Result<Config> {
     // 1) 环境变量显式指定
     if let Ok(env_path) = std::env::var("RBUMP_CONFIG") {
         let p = PathBuf::from(&env_path);
         if !p.is_absolute() {
-            return load_config_file(&root_dir.join(p));
+            return load_config_file(&root_dir.join(p), require_packages);
         }
-        return load_config_file(&p);
+        return load_config_file(&p, require_packages);
     }
 
     // 2) 按候选顺序查找
     for name in CONFIG_CANDIDATES {
         let p = root_dir.join(name);
         if p.is_file() {
-            return load_config_file(&p);
+            return load_config_file(&p, require_packages);
         }
     }
 
@@ -40,7 +49,7 @@ pub fn load_config(root_dir: &Path) -> Result<Config> {
     Ok(Config::base())
 }
 
-fn load_config_file(path: &Path) -> Result<Config> {
+fn load_config_file(path: &Path, require_packages: bool) -> Result<Config> {
     let content = fs::read_to_string(path)
         .with_context(|| format!("读取文件失败 {}", path.display()))?;
     let ext = path
@@ -62,7 +71,7 @@ fn load_config_file(path: &Path) -> Result<Config> {
     };
 
     config.used_config_path = Some(path.to_path_buf());
-    schema::validate_config(&config)?;
+    schema::validate_config_with(&config, require_packages)?;
     Ok(config)
 }
 
@@ -120,6 +129,26 @@ push = false
         let config = load_config(&dir).unwrap();
         assert_eq!(config.package_paths.get("default").unwrap(), "package.json");
         assert!(config.used_config_path.is_none());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_load_defaults_only_for_path_mode() {
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-path-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join(".rbump.config.toml"),
+            "[defaults]\ndryRun = true\n\n[git]\npush = false\n",
+        )
+        .unwrap();
+
+        // 常规配置模式仍拒绝空 packagePaths
+        assert!(load_config(&dir).is_err());
+        // 路径模式允许
+        let config = load_config_for_path_mode(&dir).unwrap();
+        assert!(config.package_paths.is_empty());
+        assert_eq!(config.defaults.dry_run, Some(true));
+        assert!(!config.git.push());
         fs::remove_dir_all(&dir).ok();
     }
 

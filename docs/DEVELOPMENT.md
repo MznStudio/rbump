@@ -119,7 +119,6 @@ rbump/
 | `git.changelog` | bool | true | |
 | `git.commitPath` | string? | 无（自动按 host 推断） | commit 链接路径前缀 |
 | `publish.command` | string | `cargo publish`（rust 项目）/ `pnpm publish --access public --no-git-checks` | |
-| `publish.skipChecks` | bool | true | |
 
 ### 4.3 示例
 

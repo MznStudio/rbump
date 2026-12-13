@@ -185,13 +185,18 @@ impl GitManager {
         commits
     }
 
-    /// 版本 tag 是否已存在
+    /// 版本 tag 是否已存在（按 `v{ver}` / `name@ver` 规则推断，兼容旧调用）
     pub fn check_version_exists(&self, version: &str, tag_prefix: &str, package_name: Option<&str>) -> bool {
         let tag = match package_name {
             Some(name) => format!("{}@{}", name, version),
             None => format!("{}{}", tag_prefix, version),
         };
-        matches!(run_git(&self.root_dir, &["rev-parse", "--verify", &tag]), Ok((0, _)))
+        self.tag_exists(&tag)
+    }
+
+    /// 指定 tag 名是否已存在（冲突检测统一走实际 tag 名，避免检测与创建规则不一致）
+    pub fn tag_exists(&self, tag: &str) -> bool {
+        matches!(run_git(&self.root_dir, &["rev-parse", "--verify", tag]), Ok((0, _)))
     }
 
     pub fn add_files(&self, files: &[&str]) -> Result<()> {

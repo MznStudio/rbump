@@ -58,7 +58,7 @@ fn test_node_single_package_flow() {
     assert!(config.used_config_path.is_none());
 
     let mut manager =
-        VersionManager::new(config, &dir, ProjectType::Node).unwrap();
+        VersionManager::new(config, &dir).unwrap();
 
     let options = UpdateOptions {
         dry_run: false,
@@ -119,7 +119,7 @@ fn test_duplicate_version_rejected() {
     git(&dir, &["tag", "-a", "v1.0.1", "-m", "release"]);
 
     let config = load_config(&dir).unwrap();
-    let mut manager = VersionManager::new(config, &dir, ProjectType::Node).unwrap();
+    let mut manager = VersionManager::new(config, &dir).unwrap();
 
     let options = UpdateOptions {
         dry_run: false,
@@ -165,7 +165,7 @@ fn test_monorepo_all_flow() {
     let config = load_config(&dir).unwrap();
     assert!(config.used_config_path.is_some());
 
-    let mut manager = VersionManager::new(config, &dir, ProjectType::Node).unwrap();
+    let mut manager = VersionManager::new(config, &dir).unwrap();
 
     let mut selections = std::collections::HashMap::new();
     selections.insert(
@@ -232,7 +232,7 @@ fn test_rust_project_flow() {
     project_config.git.push = Some(false);
 
     let mut manager =
-        VersionManager::new(project_config, &dir, ProjectType::Rust).unwrap();
+        VersionManager::new(project_config, &dir).unwrap();
 
     // pre-patch on prerelease version → beta.1
     let next = manager
@@ -263,13 +263,119 @@ fn test_rust_project_flow() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// 混合 Node / Rust monorepo：按包路径选 provider，不能因一个 Cargo.toml 就把全部包当 Rust
+#[test]
+fn test_mixed_node_rust_monorepo() {
+    let dir = temp_project("mixed");
+    fs::create_dir_all(dir.join("rust-lib")).unwrap();
+    fs::write(dir.join("package.json"), r#"{ "name": "node-app", "version": "1.0.0" }"#).unwrap();
+    fs::write(
+        dir.join("rust-lib/Cargo.toml"),
+        "[package]\nname = \"rust-lib\"\nversion = \"2.0.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join(".rbump.config.toml"),
+        "[packagePaths]\ndefault = \"package.json\"\nlib = \"rust-lib/Cargo.toml\"\n\n[git]\npush = false\n",
+    )
+    .unwrap();
+
+    let config = load_config(&dir).unwrap();
+    // 按路径判定，不再由调用方统一指定单一项目类型
+    let mut manager = VersionManager::new(config, &dir).unwrap();
+    let options = UpdateOptions {
+        dry_run: false,
+        auto_commit: Some(false),
+        push: Some(false),
+        is_batch_mode: true,
+        ..Default::default()
+    };
+
+    let result = manager.update_version("all", ReleaseType::Patch, &options);
+    assert!(result.success, "error: {:?}", result.error);
+    assert_eq!(result.updated_packages.len(), 2);
+
+    let node: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("package.json")).unwrap()).unwrap();
+    assert_eq!(node["version"], "1.0.1");
+    let cargo = fs::read_to_string(dir.join("rust-lib/Cargo.toml")).unwrap();
+    assert!(cargo.contains("version = \"2.0.1\""), "cargo: {}", cargo);
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+/// Rust 主包 tag 冲突检测：实际 tag 为 name@version，冲突必须在写入前拦下
+#[test]
+fn test_rust_duplicate_tag_rejected() {
+    let dir = temp_project("rust-dup");
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.5\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    git_init(&dir);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-m", "chore: init"]);
+    git(&dir, &["tag", "-a", "demo@0.1.6", "-m", "release"]);
+
+    let mut config = Config::base();
+    config.package_paths.clear();
+    config
+        .package_paths
+        .insert("default".to_string(), "Cargo.toml".to_string());
+    let mut manager = VersionManager::new(config, &dir).unwrap();
+
+    let options = UpdateOptions {
+        dry_run: false,
+        auto_commit: Some(false),
+        push: Some(false),
+        ..Default::default()
+    };
+    let result = manager.update_version("default", ReleaseType::Patch, &options);
+    assert!(!result.success, "Rust 主包 tag 冲突应被拦截");
+    let err = result.error.unwrap_or_default();
+    assert!(err.contains("已存在") && err.contains("demo@0.1.6"), "错误信息不符: {}", err);
+
+    let cargo = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    assert!(cargo.contains("version = \"0.1.5\""), "冲突时不应写入版本");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+/// 非法发布命令必须在写版本前被拦截
+#[test]
+fn test_invalid_publish_command_does_not_write() {
+    let dir = temp_project("bad-publish");
+    fs::write(dir.join("package.json"), r#"{ "name": "demo", "version": "1.0.0" }"#).unwrap();
+    let mut config = load_config(&dir).unwrap();
+    config.publish.command = Some("cargo publish; rm -rf /".to_string());
+    let mut manager = VersionManager::new(config, &dir).unwrap();
+
+    let options = UpdateOptions {
+        dry_run: false,
+        auto_commit: Some(false),
+        push: Some(false),
+        publish: true,
+        ..Default::default()
+    };
+    let result = manager.update_version("default", ReleaseType::Patch, &options);
+    assert!(!result.success, "非法发布命令应导致失败");
+    assert!(result.error.unwrap_or_default().contains("Unsafe publish command"));
+
+    let pkg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("package.json")).unwrap()).unwrap();
+    assert_eq!(pkg["version"], "1.0.0", "发布命令校验失败时不应改版本");
+
+    fs::remove_dir_all(&dir).ok();
+}
+
 /// 脏工作区 + allow_uncommitted=false → dry-run 不受影响，但真实更新需确认
 #[test]
 fn test_calculate_table() {
     let dir = temp_project("calc");
     fs::write(dir.join("package.json"), r#"{ "name": "t", "version": "1.0.0" }"#).unwrap();
     let config = load_config(&dir).unwrap();
-    let manager = VersionManager::new(config, &dir, ProjectType::Node).unwrap();
+    let manager = VersionManager::new(config, &dir).unwrap();
 
     let cases = [
         (ReleaseType::Major, "2.0.0"),
@@ -309,7 +415,7 @@ fn test_git_commit_and_push_per_package_tags() {
     fs::write(dir.join("package.json"), r#"{ "name": "mono-root", "version": "1.0.1" }"#).unwrap();
     fs::write(dir.join("packages/cli/package.json"), r#"{ "name": "@mono/cli", "version": "2.0.1" }"#).unwrap();
 
-    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir, ProjectType::Node).unwrap();
+    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir).unwrap();
     let updated = vec![
         UpdatedPackage {
             name: "mono-root".to_string(),
@@ -325,7 +431,7 @@ fn test_git_commit_and_push_per_package_tags() {
         },
     ];
 
-    manager.git_commit_and_push(false, Some(&updated), true);
+    manager.git_commit_and_push(false, Some(&updated), true, "v");
 
     let tag_out = Command::new("git").args(["tag"]).current_dir(&dir).output().unwrap();
     let tags = String::from_utf8_lossy(&tag_out.stdout);
@@ -368,7 +474,7 @@ fn test_batch_duplicate_tag_on_later_package() {
     // 子包的 patch 目标 tag 已存在；根包的 patch 目标 tag 不存在
     git(&dir, &["tag", "-a", "@mono/cli@2.0.1", "-m", "release"]);
 
-    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir, ProjectType::Node).unwrap();
+    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir).unwrap();
     let options = UpdateOptions {
         dry_run: false,
         auto_commit: Some(false),
@@ -388,5 +494,65 @@ fn test_batch_duplicate_tag_on_later_package() {
         serde_json::from_str(&fs::read_to_string(dir.join("package.json")).unwrap()).unwrap();
     assert_eq!(root_pkg["version"], "1.0.0", "批量中止后根包版本不应改变");
 
+    fs::remove_dir_all(&dir).ok();
+}
+
+/// 交互式批量打 tag 必须与冲突检测/单包更新用同一规则：
+/// Rust 主包打 name@ver 而非 v{ver}，且自定义 tagPrefix 覆盖所有包。
+#[test]
+fn test_batch_commit_tag_name_for_rust_and_custom_prefix() {
+    // 场景 1：Rust 主包
+    let dir = temp_project("batch-tag-rust");
+    git_init(&dir);
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"rust-a\"\nversion = \"1.0.0\"\nedition = \"2021\"\n").unwrap();
+    fs::write(dir.join(".rbump.config.toml"), "[packagePaths]\ndefault = \"Cargo.toml\"\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-m", "chore: init"]);
+    fs::write(dir.join("Cargo.toml"), "[package]\nname = \"rust-a\"\nversion = \"1.0.1\"\nedition = \"2021\"\n").unwrap();
+
+    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir).unwrap();
+    let updated = vec![UpdatedPackage {
+        name: "rust-a".to_string(),
+        old_version: "1.0.0".to_string(),
+        new_version: "1.0.1".to_string(),
+        pkg_key: "default".to_string(),
+    }];
+    manager.git_commit_and_push(false, Some(&updated), true, "v");
+    let tags = String::from_utf8_lossy(
+        &Command::new("git").arg("tag").current_dir(&dir).output().unwrap().stdout,
+    ).to_string();
+    assert_eq!(tags.trim(), "rust-a@1.0.1", "Rust 主包 tag 应为 name@ver，实际: {}", tags);
+    fs::remove_dir_all(&dir).ok();
+
+    // 场景 2：自定义 tagPrefix 下 Node 主包也用 prefix{ver}，子包同样用 prefix{ver}
+    let dir = temp_project("batch-tag-prefix");
+    git_init(&dir);
+    fs::write(dir.join("package.json"), r#"{ "name": "mono-root", "version": "1.0.0" }"#).unwrap();
+    fs::create_dir_all(dir.join("packages/cli")).unwrap();
+    fs::write(dir.join("packages/cli/package.json"), r#"{ "name": "@mono/cli", "version": "2.0.0" }"#).unwrap();
+    fs::write(dir.join(".rbump.config.toml"), "[packagePaths]\ndefault = \"package.json\"\ncli = \"packages/cli/package.json\"\n").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-m", "chore: init"]);
+    fs::write(dir.join("package.json"), r#"{ "name": "mono-root", "version": "1.0.1" }"#).unwrap();
+    fs::write(dir.join("packages/cli/package.json"), r#"{ "name": "@mono/cli", "version": "2.0.1" }"#).unwrap();
+
+    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir).unwrap();
+    let updated = vec![
+        UpdatedPackage {
+            name: "mono-root".to_string(), old_version: "1.0.0".to_string(),
+            new_version: "1.0.1".to_string(), pkg_key: "default".to_string(),
+        },
+        UpdatedPackage {
+            name: "@mono/cli".to_string(), old_version: "2.0.0".to_string(),
+            new_version: "2.0.1".to_string(), pkg_key: "cli".to_string(),
+        },
+    ];
+    manager.git_commit_and_push(false, Some(&updated), true, "release-");
+    let tags = String::from_utf8_lossy(
+        &Command::new("git").arg("tag").current_dir(&dir).output().unwrap().stdout,
+    ).to_string();
+    assert!(tags.lines().any(|t| t == "release-1.0.1"), "缺少 release-1.0.1: {}", tags);
+    assert!(tags.lines().any(|t| t == "release-2.0.1"), "缺少 release-2.0.1: {}", tags);
+    assert!(!tags.lines().any(|t| t.contains('@')), "自定义前缀下不应出现 name@ver: {}", tags);
     fs::remove_dir_all(&dir).ok();
 }

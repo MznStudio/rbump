@@ -6,7 +6,7 @@ use anyhow::{anyhow, Result};
 
 use crate::core::changelog::ChangelogManager;
 use crate::core::git::GitManager;
-use crate::core::provider::{provider_for, VersionProvider};
+use crate::core::provider::{provider_for_path, project_type_for_path, tag_name_for};
 use crate::types::*;
 use crate::utils::logger;
 use crate::utils::semver as sv;
@@ -17,29 +17,24 @@ pub struct VersionManager {
     pub config: Config,
     pub root_dir: std::path::PathBuf,
     pub package_paths: indexmap::IndexMap<String, String>,
-    pub project_type: ProjectType,
     package_cache: HashMap<String, PackageInfo>,
     git_manager: GitManager,
     changelog_manager: ChangelogManager,
-    version_provider: Box<dyn VersionProvider>,
 }
 
 impl VersionManager {
-    pub fn new(config: Config, root_dir: &Path, project_type: ProjectType) -> Result<Self> {
+    pub fn new(config: Config, root_dir: &Path) -> Result<Self> {
         let package_paths = config.package_paths.clone();
         if package_paths.is_empty() {
             return Err(anyhow!("Invalid config: no valid package paths"));
         }
-        let version_provider = provider_for(project_type);
         Ok(VersionManager {
             config,
             root_dir: root_dir.to_path_buf(),
             package_paths,
-            project_type,
             package_cache: HashMap::new(),
             git_manager: GitManager::new(root_dir),
             changelog_manager: ChangelogManager::new(root_dir),
-            version_provider,
         })
     }
 
@@ -115,8 +110,7 @@ impl VersionManager {
             return Ok(cached.clone());
         }
         let full_path = crate::utils::path::resolve(&self.root_dir, pkg_path);
-        let pkg = self
-            .version_provider
+        let pkg = provider_for_path(pkg_path)
             .get_package_info(&full_path)
             .map_err(|e| anyhow!("读取文件失败 {}: {}", pkg_path, e))?;
         self.package_cache.insert(pkg_path.to_string(), pkg.clone());
@@ -128,7 +122,7 @@ impl VersionManager {
             return Err(anyhow!("不安全的文件路径: {}", pkg_path));
         }
         let full_path = crate::utils::path::resolve(&self.root_dir, pkg_path);
-        self.version_provider
+        provider_for_path(pkg_path)
             .update_version(&full_path, &pkg.version)
             .map_err(|e| anyhow!("写入文件失败 {}: {}", pkg_path, e))?;
         self.package_cache.insert(pkg_path.to_string(), pkg.clone());
@@ -179,6 +173,10 @@ impl VersionManager {
         let auto_commit = options.auto_commit.unwrap_or_else(|| self.config.git.auto_commit());
         let push = options.push.unwrap_or_else(|| self.config.git.push());
         let changelog = options.changelog.unwrap_or_else(|| self.config.git.changelog());
+        let tag_prefix = options
+            .tag_prefix
+            .clone()
+            .unwrap_or_else(|| self.config.git.tag_prefix().to_string());
 
         let mut packages: Vec<PreviewPackage> = vec![];
 
@@ -204,9 +202,17 @@ impl VersionManager {
         for (name, rtype, custom) in targets {
             let (pkg, new_version) = self.resolve_new_version(&name, rtype, custom.as_deref())?;
             let is_default_package = self.is_default_package(&name);
-            let tag_name = self
-                .version_provider
-                .default_tag_format(&pkg.name, &new_version, is_default_package);
+            let pkg_path = self
+                .package_paths
+                .get(&name)
+                .ok_or_else(|| anyhow!("无效的包名: {}", name))?;
+            let tag_name = tag_name_for(
+                project_type_for_path(pkg_path),
+                &pkg.name,
+                &new_version,
+                is_default_package,
+                &tag_prefix,
+            );
             packages.push(PreviewPackage {
                 name: pkg.name.clone(),
                 old_version: pkg.version.clone(),
@@ -277,12 +283,18 @@ impl VersionManager {
             let new_version = first.new_version.clone();
             let first_name = first.name.clone();
 
-            let tag_name = if tag_prefix != "v" {
-                format!("{}{}", tag_prefix, new_version)
-            } else {
-                self.version_provider
-                    .default_tag_format(&first_name, &new_version, is_default_package)
-            };
+            let first_pkg_path = self
+                .package_paths
+                .get(&first.pkg_key)
+                .map(String::as_str)
+                .unwrap_or("");
+            let tag_name = tag_name_for(
+                project_type_for_path(first_pkg_path),
+                &first_name,
+                &new_version,
+                is_default_package,
+                &tag_prefix,
+            );
 
             if is_default_package {
                 if let Err(e) = self.git_manager.commit_and_push(
@@ -370,6 +382,26 @@ impl VersionManager {
             self.is_default_package(pkg_name)
         };
 
+        // 发布命令必须在任何写入之前校验：非法命令应导致操作整体失败，
+        // 而不是先把版本文件与 CHANGELOG 改掉再报错。
+        if !dry_run && options.publish {
+            for (name, _, _) in &targets {
+                let pkg_path = self
+                    .package_paths
+                    .get(name)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let publish_command = self
+                    .config
+                    .publish
+                    .command(project_type_for_path(pkg_path))
+                    .to_string();
+                if !security::validate_command(&publish_command) {
+                    return Err(anyhow!("Unsafe publish command: {}", publish_command));
+                }
+            }
+        }
+
         // 第一遍：解析所有包的新版本并校验 tag 冲突。任何冲突都在写入前中止，
         // 避免批量更新中途失败导致"部分包版本已改、tag 却没打"的不一致状态。
         let mut resolved: Vec<(String, PackageInfo, String)> = Vec::new();
@@ -380,13 +412,20 @@ impl VersionManager {
                 final_version = Some(new_version.clone());
             }
             if !dry_run {
-                let check_name = if self.is_default_package(name) {
-                    None
-                } else {
-                    Some(pkg.name.as_str())
-                };
-                if self.git_manager.check_version_exists(&new_version, &tag_prefix, check_name) {
-                    return Err(anyhow!("包 {} 的版本 {} 已存在", pkg.name, new_version));
+                let pkg_path = self
+                    .package_paths
+                    .get(name)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let tag_name = tag_name_for(
+                    project_type_for_path(pkg_path),
+                    &pkg.name,
+                    &new_version,
+                    self.is_default_package(name),
+                    &tag_prefix,
+                );
+                if self.git_manager.tag_exists(&tag_name) {
+                    return Err(anyhow!("包 {} 的版本 {} 已存在（tag {}）", pkg.name, new_version, tag_name));
                 }
             }
             resolved.push((name.clone(), pkg, new_version));
@@ -455,18 +494,19 @@ impl VersionManager {
             }
         }
 
-        // 发布
+        // 发布（命令已在写入前统一校验；此处按包路径选对应生态的默认命令）
         if !dry_run && options.publish {
-            let publish_command = self.config.publish.command(self.project_type).to_string();
-            if !security::validate_command(&publish_command) {
-                return Err(anyhow!("Unsafe publish command: {}", publish_command));
-            }
             for name in targets.iter().map(|(name, _, _)| name.clone()).collect::<Vec<_>>() {
                 let pkg_path = self
                     .package_paths
                     .get(&name)
                     .ok_or_else(|| anyhow!("无效的包名: {}", name))?
                     .clone();
+                let publish_command = self
+                    .config
+                    .publish
+                    .command(project_type_for_path(&pkg_path))
+                    .to_string();
                 let pkg = self.get_package_info(&pkg_path)?;
                 let pkg_dir = crate::utils::path::resolve(&self.root_dir, &pkg_path)
                     .parent()
@@ -521,6 +561,7 @@ impl VersionManager {
         push: bool,
         updated_packages: Option<&[UpdatedPackage]>,
         tag: bool,
+        tag_prefix: &str,
     ) {
         let commit_message = "chore: bump versions for multiple packages";
 
@@ -535,16 +576,22 @@ impl VersionManager {
             }
 
             for pkg in &packages {
-                let is_main_package = pkg.pkg_key == "default";
-                let tag_name = if is_main_package {
-                    format!("{}{}", self.config.git.tag_prefix(), pkg.new_version)
-                } else {
-                    format!("{}@{}", pkg.name, pkg.new_version)
-                };
-                if let Err(e) = self.git_manager.create_tag(&pkg.new_version, self.config.git.tag_prefix(), Some(&tag_name)) {
+                // 与冲突检测、单包更新共用同一 tag 命名规则（含自定义前缀与 Rust 主包）
+                let pkg_path = self
+                    .package_paths
+                    .get(&pkg.pkg_key)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                let tag_name = tag_name_for(
+                    project_type_for_path(pkg_path),
+                    &pkg.name,
+                    &pkg.new_version,
+                    self.is_default_package(&pkg.pkg_key),
+                    tag_prefix,
+                );
+                // create_tag 内部已打印成功日志，此处仅处理失败分支，避免重复输出
+                if let Err(e) = self.git_manager.create_tag(&pkg.new_version, tag_prefix, Some(&tag_name)) {
                     logger::warn(&format!("为 {} 创建 tag 失败: {}", pkg.name, e));
-                } else {
-                    logger::success(&format!("已创建 tag: {}", tag_name));
                 }
             }
 

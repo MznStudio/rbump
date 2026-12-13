@@ -216,7 +216,6 @@ rbump **只会读取以下三种名字之一**的配置文件（按此顺序，�
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `command` | string | Node: `pnpm publish --access public --no-git-checks`<br>Rust: `cargo publish` | 加 `-P/--publish` 时执行的命令 |
-| `skipChecks` | bool | `true` | 是否跳过发布前检查 |
 
 #### `[defaults]` —— 把常用选项写死进配置
 
@@ -475,7 +474,7 @@ rbump 默认要求工作区干净（避免提交不一致状态）。两种处�
 - 用环境变量指定：`RBUMP_CONFIG=./path/to/.rbump.config.toml rbump ...`。
 
 **Q6：YAML / TOML 字段名用 snake_case 没生效**
-配置字段名采用 camelCase（`autoCommit`、`tagPrefix`、`commitMessage`、`skipChecks` 等），请按 7.2 / 7.3 的写法。
+配置字段名采用 camelCase（`autoCommit`、`tagPrefix`、`commitMessage` 等），请按 7.2 / 7.3 的写法。
 
 **Q7：CHANGELOG.md 没进提交（历史版本已知问题）**
 早期版本 `git add -u` 会漏掉新生成的未跟踪 `CHANGELOG.md`。该问题已在 `0.1.1` 修复（改为 `git add -A`）。若你用的是更旧二进制，请重新构建。
