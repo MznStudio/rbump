@@ -267,17 +267,23 @@ impl ChangelogManager {
             ChangelogFormat::Unknown => format!("\n# Changelog\n\n## [{}] - {}{}\n", new_version, date, new_content),
         };
 
+        // entry 自带前导换行用于与后文分隔；插入时必须去掉，否则每次更新都会在
+        // 首个标题前多留一个空行，多次累积后文件顶部出现一排空白。
+        let entry = entry.trim_start_matches('\n');
         if content.is_empty() {
-            fs::write(&changelog_path, entry.trim_start())
+            fs::write(&changelog_path, entry)
                 .map_err(|e| anyhow!("写入 CHANGELOG 失败: {}", e))?;
         } else {
             let mut content = content;
-            // 插入位置：首个 ^#{1,3}\s+ 标题之前
+            // 插入位置：首个 ^#{1,3}\s+ 标题之前；entry 末尾补一个空行与旧内容分隔
             if let Some(m) = RE_HEADING.find(&content) {
                 let insert_index = m.start();
-                content.insert_str(insert_index, &entry);
+                content.insert_str(insert_index, &format!("{}\n\n", entry.trim_end_matches('\n')));
+                // 清理插入点前残留的连续空行，确保文件顶部与标题之间不超过一个空行
+                let cleaned = content.trim_start_matches('\n');
+                content = cleaned.to_string();
             } else {
-                content.push_str(&entry);
+                content.push_str(&format!("\n{}", entry.trim_end_matches('\n')));
             }
             fs::write(&changelog_path, content).map_err(|e| anyhow!("写入 CHANGELOG 失败: {}", e))?;
         }
@@ -328,5 +334,29 @@ mod tests {
         assert_eq!(m.infer_scope_from_files(&["src/a.ts".into(), "src/b.ts".into()]), "core");
         assert_eq!(m.infer_scope_from_files(&["tests/x.rs".into()]), "tests");
         assert_eq!(m.infer_scope_from_files(&[]), "");
+    }
+
+    /// 顶部空行不可累积：连续更新多次后，文件必须以版本标题开头。
+    #[test]
+    fn test_no_leading_blank_lines_after_repeated_updates() {
+        let dir = std::env::temp_dir().join(format!("rbump-changelog-blank-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let m = ChangelogManager::new(&dir);
+        let commits = vec![Commit {
+            hash: "abcdef1234567890".to_string(),
+            message: "fix: 修复顶部空行".to_string(),
+            files: vec!["src/core/changelog.rs".to_string()],
+        }];
+        for version in ["0.1.0", "0.1.1", "0.1.2", "0.1.3"] {
+            m.update_changelog(version, &commits, None, None).unwrap();
+        }
+        let content = fs::read_to_string(dir.join("CHANGELOG.md")).unwrap();
+        assert!(
+            !content.starts_with('\n'),
+            "CHANGELOG 顶部不应出现空行，实际开头: {:?}",
+            &content[..content.len().min(20)]
+        );
+        assert!(content.starts_with("## [0.1.3]"), "最新版本必须位于文件首行");
+        fs::remove_dir_all(&dir).ok();
     }
 }
