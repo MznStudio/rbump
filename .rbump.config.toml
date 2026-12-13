@@ -12,8 +12,8 @@ dryRun = false
 
 [git]
 commitMessage = "chore: bump version to {{newVersion}}"
-autoCommit = false
-push = false
+autoCommit = true
+push = true
 tag = true
 tagPrefix = "v"
 changelog = true
