@@ -77,5 +77,6 @@
 # 匹配所有分支名：页面手动按钮
 '**':
   web_trigger_publish:
-    - *sync_pipeline
     - *crates_pipeline
+  web_trigger_github:
+    - *sync_pipeline
