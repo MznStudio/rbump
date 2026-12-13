@@ -3,6 +3,24 @@
 
 
 
+
+## [0.1.6-beta.0] - 2026-12-13
+### 🩹 修复 Bug
+
+- [38361fd](/-/commit/38361fdf88319571ebee6581c7a488d059fd26c2) 修复(ci): 安装 clippy 组件后再执行严格检查 (.cnb.yml)
+- [ec549bd](/-/commit/ec549bd0801f62245eeec8e08d20458a23d3a581) 修复(Cargo.lock): 降级 comfy-table 至 7.2.1 修复 MSRV 构建失败 (Cargo.lock, Cargo.toml, src/main.rs)
+- [f088952](/-/commit/f08895220f72d1c7b299a7df667a074e9d41a7b7) 修复(Cargo.lock): 降级 comfy-table 至 8.0.0 以兼容 rustc 1.87 (Cargo.lock, Cargo.toml)
+
+### 📝 其他
+
+- [450f933](/-/commit/450f9336383db463a7c537745f61ac7c79e7a59b) 合并来自: 合并来自 auto/fix-clippy-component-6f53 的合并请求 #8
+- [8ab1776](/-/commit/8ab1776f66b0ee0d60c2654e3362e0ef650c0f7d) 合并来自: 合并来自 auto/fix-comfy-table-msrv-0fca 的合并请求 #6
+- [f187fed](/-/commit/f187fed7e7b650fb73fe6166e433698a4488aba3) 合并来自: 合并来自 auto/fix-msrv-comfy-table-ae81 的合并请求 #4
+
+### 📦 构建系统
+
+- [e3381f6](/-/commit/e3381f6195514867dce9f9641b45663f67e14150) 构建(.cnb.yml): 配置 crates.io 发布白名单及相关文件 (.cnb.yml, .rbump.config.toml, .workbuddy/memory/2026-12-13.md, Cargo.toml, LICENSE)
+
 ## [0.1.5] - 2026-12-13
 ### 📦 构建系统
 
