@@ -1,4 +1,10 @@
 
+
+## [0.1.3-beta.0] - 2026-12-13
+### 📝 其他
+
+- [389ed66](/-/commit/389ed665111d325c5c946a888f9de172eca31368) 修复批量版本更新仅校验首个包tag冲突(core): 修复批量版本更新仅校验首个包tag冲突、预发布版release递增逻辑及超长版本号panic问题 (.workbuddy/memory/2026-12-13.md, .workbuddy/removed-ci-config/.cnb.yml, .workbuddy/removed-ci-config/.cnb/web_trigger.yml, src/cli/args.rs, src/config/schema.rs, src/core/changelog.rs, src/core/version.rs, src/main.rs, src/types.rs, src/utils/semver.rs, tests/integration_test.rs)
+
 ## [0.1.2] - 2026-08-29
 ### 🔧 工具变更
 
