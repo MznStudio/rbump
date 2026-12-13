@@ -1,0 +1,22 @@
+# rbump 配置示例：本仓库自身为 Rust 单包项目
+# 多包项目在 [packagePaths] 中增加条目即可，例如：
+#   cli = "packages/cli/package.json"
+# 支持的文件格式：.rbump.config.toml / .rbump.config.yaml / .rbump.config.yml
+
+[packagePaths]
+default = "Cargo.toml"
+
+[defaults]
+releaseType = "patch"
+dryRun = true
+
+[git]
+commitMessage = "chore: bump version to {{newVersion}}"
+autoCommit = false
+push = false
+tag = true
+tagPrefix = "v"
+changelog = true
+
+[publish]
+command = "cargo publish"

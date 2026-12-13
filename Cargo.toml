@@ -5,6 +5,19 @@ edition = "2021"
 description = "企业级版本管理工具（独立 Rust 实现），支持单包和 monorepo 场景"
 license = "MIT"
 authors = ["supbose"]
+# 发布到 crates.io 时只打包以下文件；新增根目录文件需手动补进此列表
+include = [
+    "/src/",
+    "/tests/",
+    "/docs/",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/.rbump.config.toml",
+    "/.rbump.config.yaml",
+    "/.rbump.config.yml",
+]
 
 [[bin]]
 name = "rbump"
