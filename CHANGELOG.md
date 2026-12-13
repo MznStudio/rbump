@@ -1,3 +1,8 @@
+## [0.1.8-beta.1] - 2026-12-13
+### 👷 CI/CD
+
+- [861c346](/-/commit/861c346d96d15ce7b8adc00bbf0c58a1a9d4356d) CI(.cnb.yml): add web trigger for github publishing (.cnb.yml, .cnb/web_trigger.yml)
+
 ## [0.1.8-beta.0] - 2026-12-13
 ### 🩹 修复 Bug
 
