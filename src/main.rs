@@ -361,29 +361,80 @@ fn run_batch_all(
 ) -> anyhow::Result<ExitCode> {
     let package_names: Vec<String> = manager.package_paths.keys().cloned().collect();
 
-    let mut selections: std::collections::HashMap<String, VersionSelection> = std::collections::HashMap::new();
-
+    // 交互式逐包选择（未指定类型）：对齐原版 selectAllVersionsInteractive +
+    // 逐包 updateVersion(autoCommit=false) + gitCommitAndPush 每包独立 tag。
     if cli.r#type.is_none() && cli.custom.is_none() {
-        // 逐包交互选择
+        // 非交互环境（stdin 非 TTY）：逐包 dialoguer 无法工作，显式报错而非抛底层 IO 错误
+        if !std::io::stdin().is_terminal() {
+            anyhow::bail!(
+                "批量更新未指定版本类型。非交互环境请显式传入类型（如 rbump all patch）或使用 --custom <版本>"
+            );
+        }
+
+        let mut selections: std::collections::HashMap<String, VersionSelection> =
+            std::collections::HashMap::new();
         for name in &package_names {
             if let Some(version) = manager.get_package_version(name) {
                 let selection = select_version_interactive(config, name, &version)?;
-                selections.insert(
-                    name.clone(),
-                    VersionSelection {
-                        r#type: selection.r#type,
-                        custom_version: selection.custom_version,
-                    },
-                );
+                selections.insert(name.clone(), selection);
             }
         }
+
+        // dry-run：沿用一次性预览展示所有包的变更
+        if cli.dry_run {
+            let mut options = build_update_options(cli, config);
+            options.is_batch_mode = true;
+            options.package_version_selections = Some(selections);
+            let preview = manager.preview_update("all", default_release_type, &options)?;
+            render_preview(&preview);
+            return Ok(ExitCode::SUCCESS);
+        }
+
+        // 逐包更新（不自动提交），收集每个包的更新结果
+        let mut base_options = build_update_options(cli, config);
+        base_options.is_batch_mode = true;
+        base_options.auto_commit = Some(false);
+        base_options.push = Some(false);
+
+        let mut updated_packages: Vec<UpdatedPackage> = Vec::new();
+        let mut errors = 0usize;
+        for name in &package_names {
+            let Some(selection) = selections.get(name) else {
+                continue;
+            };
+            let mut opts = base_options.clone();
+            opts.custom_version = selection.custom_version.clone();
+            let result = manager.update_version(name, selection.r#type, &opts);
+            if result.success {
+                updated_packages.extend(result.updated_packages);
+            } else {
+                errors += 1;
+                if let Some(err) = &result.error {
+                    display_error(&anyhow::anyhow!(err.clone()));
+                }
+            }
+        }
+
+        if errors > 0 {
+            utils::logger::warn(&format!("批量更新完成，但有 {} 个包更新失败", errors));
+        }
+
+        // 统一提交，并为每个更新包独立打 tag（主包 v<ver>，子包 name@ver）
+        if cli.effective_auto_commit(config) && !updated_packages.is_empty() {
+            manager.git_commit_and_push(
+                cli.effective_push(config),
+                Some(&updated_packages),
+                cli.effective_tag(config),
+            );
+        }
+
+        utils::logger::success("所有包版本更新完成");
+        return Ok(ExitCode::SUCCESS);
     }
 
+    // 显式类型（如 rbump all patch）：保持一次性批量更新，与原版单 tag 行为一致
     let mut options = build_update_options(cli, config);
     options.is_batch_mode = true;
-    if !selections.is_empty() {
-        options.package_version_selections = Some(selections);
-    }
 
     if cli.dry_run {
         let preview = manager.preview_update("all", default_release_type, &options)?;
@@ -469,6 +520,5 @@ fn show_config(config: &Config) {
 
     utils::logger::plain("\n🚀 发布选项:");
     utils::logger::plain(&format!("  command: {}", config.publish.command(ProjectType::Node)));
-    utils::logger::plain(&format!("  skipChecks: {}", config.publish.skip_checks()));
     utils::logger::plain("");
 }

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -8,7 +7,6 @@ use chrono::Local;
 use regex::Regex;
 
 use crate::core::git::Commit;
-use crate::types::PackageInfo;
 
 static RE_COMMIT_TYPE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\w+)(?:\(([^)]+)\))?").unwrap());
@@ -286,16 +284,6 @@ impl ChangelogManager {
 
         crate::utils::logger::success(&format!("CHANGELOG 已更新: {}", changelog_path.display()));
         Ok(())
-    }
-
-    /// 读取包信息（供测试/外部使用）
-    pub fn read_package_info(&self, path: &Path) -> Result<PackageInfo> {
-        let content = fs::read_to_string(path)?;
-        let parsed: HashMap<String, serde_json::Value> = serde_json::from_str(&content)?;
-        Ok(PackageInfo {
-            name: parsed.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-            version: parsed.get("version").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        })
     }
 }
 

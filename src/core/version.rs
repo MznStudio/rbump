@@ -4,7 +4,6 @@ use std::process::Command;
 
 use anyhow::{anyhow, Result};
 
-use crate::config;
 use crate::core::changelog::ChangelogManager;
 use crate::core::git::GitManager;
 use crate::core::provider::{provider_for, VersionProvider};
@@ -139,26 +138,6 @@ impl VersionManager {
     pub fn get_package_version(&mut self, pkg_name: &str) -> Option<String> {
         let pkg_path = self.package_paths.get(pkg_name)?.clone();
         self.get_package_info(&pkg_path).ok().map(|p| p.version)
-    }
-
-    pub fn is_valid_version(&self, version: &str) -> bool {
-        sv::is_valid_version(version)
-    }
-
-    pub fn get_version_diff(&self, old_version: &str, new_version: &str) -> Option<String> {
-        if !sv::is_valid_version(old_version) || !sv::is_valid_version(new_version) {
-            return None;
-        }
-        if sv::get_major(new_version).unwrap_or(0) > sv::get_major(old_version).unwrap_or(0) {
-            return Some("major".to_string());
-        }
-        if sv::get_minor(new_version).unwrap_or(0) > sv::get_minor(old_version).unwrap_or(0) {
-            return Some("minor".to_string());
-        }
-        if sv::get_patch(new_version).unwrap_or(0) > sv::get_patch(old_version).unwrap_or(0) {
-            return Some("patch".to_string());
-        }
-        None
     }
 
     /// 计算单包新版本（供预览与交互选择复用）
@@ -391,19 +370,30 @@ impl VersionManager {
             self.is_default_package(pkg_name)
         };
 
+        // 第一遍：解析所有包的新版本并校验 tag 冲突。任何冲突都在写入前中止，
+        // 避免批量更新中途失败导致"部分包版本已改、tag 却没打"的不一致状态。
+        let mut resolved: Vec<(String, PackageInfo, String)> = Vec::new();
         for (name, rtype, custom) in &targets {
             let (pkg, new_version) = self.resolve_new_version(name, *rtype, custom.as_deref())?;
 
             if final_version.is_none() {
                 final_version = Some(new_version.clone());
-                if !dry_run {
-                    let check_name = if self.is_default_package(name) { None } else { Some(pkg.name.as_str()) };
-                    if self.git_manager.check_version_exists(&new_version, &tag_prefix, check_name) {
-                        return Err(anyhow!("版本 {} 已存在", new_version));
-                    }
+            }
+            if !dry_run {
+                let check_name = if self.is_default_package(name) {
+                    None
+                } else {
+                    Some(pkg.name.as_str())
+                };
+                if self.git_manager.check_version_exists(&new_version, &tag_prefix, check_name) {
+                    return Err(anyhow!("包 {} 的版本 {} 已存在", pkg.name, new_version));
                 }
             }
+            resolved.push((name.clone(), pkg, new_version));
+        }
 
+        // 第二遍：全部校验通过后再写入文件
+        for (name, pkg, new_version) in &resolved {
             if dry_run {
                 logger::info(&format!(
                     "[dry-run] 将更新 {} 从 v{} 到 v{}",
@@ -563,13 +553,5 @@ impl VersionManager {
         } else if let Err(e) = self.git_manager.commit_and_push(commit_message, push, false, None, "v", None) {
             logger::warn(&format!("Git 操作失败: {}", e));
         }
-    }
-
-    /// 重新加载配置（配置文件变更后）
-    pub fn reload_config(&mut self) -> Result<()> {
-        self.config = config::load_config(&self.root_dir)?;
-        self.package_paths = self.config.package_paths.clone();
-        self.package_cache.clear();
-        Ok(())
     }
 }

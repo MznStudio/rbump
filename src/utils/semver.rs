@@ -10,16 +10,15 @@ pub fn parse_version(input: &str) -> Result<Version> {
     }
     // 尝试补齐缺省位：1.2 -> 1.2.0，1 -> 1.0.0
     let parts: Vec<&str> = s.split('.').collect();
-    if !parts.is_empty()
-        && parts.len() < 3
-        && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty())
-    {
-        let mut nums = parts.iter().map(|p| p.parse::<u64>().unwrap());
-        let major = nums.next().unwrap_or(0);
-        let minor = nums.next().unwrap_or(0);
-        let patch = nums.next().unwrap_or(0);
-        if let Ok(v) = Version::parse(&format!("{}.{}.{}", major, minor, patch)) {
-            return Ok(v);
+    if !parts.is_empty() && parts.len() < 3 {
+        let nums: Option<Vec<u64>> = parts.iter().map(|p| p.parse::<u64>().ok()).collect();
+        if let Some(nums) = nums {
+            let major = nums.first().copied().unwrap_or(0);
+            let minor = nums.get(1).copied().unwrap_or(0);
+            let patch = nums.get(2).copied().unwrap_or(0);
+            if let Ok(v) = Version::parse(&format!("{}.{}.{}", major, minor, patch)) {
+                return Ok(v);
+            }
         }
     }
     Err(anyhow!("无效的版本号: {}", input))
@@ -41,36 +40,47 @@ pub fn get_minor(input: &str) -> Option<u64> {
     parse_version(input).ok().map(|v| v.minor)
 }
 
-pub fn get_patch(input: &str) -> Option<u64> {
-    parse_version(input).ok().map(|v| v.patch)
-}
-
 /// major +1，低位清零，清除预发布/构建元数据
+/// 预发布版本（如 1.0.0-beta.1）做 release 递增时仅"毕业"为正式版 1.0.0，数字不变（对齐 npm semver.inc）
 pub fn inc_major(input: &str) -> Result<String> {
     let mut v = parse_version(input)?;
+    if !v.pre.is_empty() {
+        v.pre = Prerelease::EMPTY;
+        v.build = BuildMetadata::EMPTY;
+        return Ok(v.to_string());
+    }
     v.major += 1;
     v.minor = 0;
     v.patch = 0;
-    v.pre = Prerelease::EMPTY;
     v.build = BuildMetadata::EMPTY;
     Ok(v.to_string())
 }
 
 /// minor +1，patch 清零，清除预发布/构建元数据
+/// 预发布版本做 release 递增时仅"毕业"为正式版，数字不变（对齐 npm semver.inc）
 pub fn inc_minor(input: &str) -> Result<String> {
     let mut v = parse_version(input)?;
+    if !v.pre.is_empty() {
+        v.pre = Prerelease::EMPTY;
+        v.build = BuildMetadata::EMPTY;
+        return Ok(v.to_string());
+    }
     v.minor += 1;
     v.patch = 0;
-    v.pre = Prerelease::EMPTY;
     v.build = BuildMetadata::EMPTY;
     Ok(v.to_string())
 }
 
 /// patch +1，清除预发布/构建元数据
+/// 预发布版本做 release 递增时仅"毕业"为正式版，数字不变（对齐 npm semver.inc）
 pub fn inc_patch(input: &str) -> Result<String> {
     let mut v = parse_version(input)?;
+    if !v.pre.is_empty() {
+        v.pre = Prerelease::EMPTY;
+        v.build = BuildMetadata::EMPTY;
+        return Ok(v.to_string());
+    }
     v.patch += 1;
-    v.pre = Prerelease::EMPTY;
     v.build = BuildMetadata::EMPTY;
     Ok(v.to_string())
 }
@@ -143,7 +153,19 @@ mod tests {
         assert!(parse_version("1.2.3").is_ok());
         assert!(parse_version("v1.2.3").is_ok());
         assert_eq!(parse_version("1.2").unwrap().to_string(), "1.2.0");
+        assert_eq!(parse_version("1").unwrap().to_string(), "1.0.0");
         assert!(parse_version("abc").is_err());
+        assert!(parse_version("1..2").is_err());
+    }
+
+    #[test]
+    fn test_parse_overflow_no_panic() {
+        // 超出 u64 范围的数字必须优雅报错，不能 panic（曾导致 parse::<u64>().unwrap() 崩溃）
+        assert!(parse_version("99999999999999999999999999").is_err());
+        assert!(parse_version("99999999999999999999999.1").is_err());
+        assert!(parse_version("1.99999999999999999999999").is_err());
+        // u64 最大值仍是合法版本号
+        assert_eq!(parse_version("18446744073709551615").unwrap().to_string(), "18446744073709551615.0.0");
     }
 
     #[test]
@@ -151,7 +173,25 @@ mod tests {
         assert_eq!(inc_major("1.2.3").unwrap(), "2.0.0");
         assert_eq!(inc_minor("1.2.3").unwrap(), "1.3.0");
         assert_eq!(inc_patch("1.2.3").unwrap(), "1.2.4");
-        assert_eq!(inc_major("v1.2.3-beta.1").unwrap(), "2.0.0");
+        // 预发布版 release 递增只"毕业"为正式版，数字不变（对齐 npm semver）
+        assert_eq!(inc_major("v1.2.3-beta.1").unwrap(), "1.2.3");
+    }
+
+    #[test]
+    fn test_inc_prerelease_promotes_to_release() {
+        // npm semver: 1.0.0-beta.1 < 1.0.0，patch/minor/major 都只去掉预发布标识
+        assert_eq!(inc_patch("1.0.0-beta.1").unwrap(), "1.0.0");
+        assert_eq!(inc_minor("1.0.0-beta.1").unwrap(), "1.0.0");
+        assert_eq!(inc_major("1.0.0-beta.1").unwrap(), "1.0.0");
+        // 无点分隔的预发布标识同样适用
+        assert_eq!(inc_patch("1.0.0-beta1").unwrap(), "1.0.0");
+        assert_eq!(inc_patch("1.0.0-rc.0").unwrap(), "1.0.0");
+        // 构建元数据一并清除
+        assert_eq!(inc_patch("1.0.0-beta.1+build.5").unwrap(), "1.0.0");
+        // 正式版仍按常规递增
+        assert_eq!(inc_patch("1.0.0").unwrap(), "1.0.1");
+        assert_eq!(inc_minor("1.0.0").unwrap(), "1.1.0");
+        assert_eq!(inc_major("1.0.0").unwrap(), "2.0.0");
     }
 
     #[test]

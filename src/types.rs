@@ -127,7 +127,6 @@ impl GitConfig {
 #[serde(rename_all = "camelCase", default)]
 pub struct PublishConfig {
     pub command: Option<String>,
-    pub skip_checks: Option<bool>,
 }
 
 impl PublishConfig {
@@ -139,9 +138,6 @@ impl PublishConfig {
                 ProjectType::Node => "pnpm publish --access public --no-git-checks",
             },
         }
-    }
-    pub fn skip_checks(&self) -> bool {
-        self.skip_checks.unwrap_or(true)
     }
 }
 

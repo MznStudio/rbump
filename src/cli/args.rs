@@ -6,7 +6,7 @@ use crate::types::ReleaseType;
 ///
 /// 支持单包和 monorepo 场景；配置仅支持 .rbump.config.toml / .yaml
 #[derive(Debug, Parser)]
-#[command(name = "rbump", version, disable_help_flag = false)]
+#[command(name = "rbump", version, disable_help_flag = false, after_help = HELP_FOOTER)]
 pub struct Cli {
     /// 要更新的包名称、\"all\"（更新所有包）或项目目录路径
     #[arg(value_name = "PACKAGE|PATH")]
@@ -90,9 +90,8 @@ impl Cli {
     }
 }
 
-pub fn print_help_footer() {
-    crate::utils::logger::plain(
-        r#"
+/// `--help` 末尾的用法示例，挂到 clap 的 after_help
+pub const HELP_FOOTER: &str = r#"
 示例:
   rbump components patch        # 将 components 包升级一个补丁版本
   rbump all minor               # 将所有包升级一个小版本
@@ -109,7 +108,9 @@ pub fn print_help_footer() {
   rbump ./backend -r -d         # 试运行模式更新指定目录下的 Rust 项目
 
 配置: 仅支持 .rbump.config.toml / .rbump.config.yaml（可用 RBUMP_CONFIG 显式指定）
-"#,
-    )
+"#;
+
+pub fn print_help_footer() {
+    crate::utils::logger::plain(HELP_FOOTER);
 }
 

@@ -26,8 +26,3 @@ pub fn validate_config(config: &Config) -> anyhow::Result<()> {
         Err(anyhow::anyhow!("配置错误:\n{}", errors.join("\n")))
     }
 }
-
-/// 配置是否可用（对齐 isValidConfig）
-pub fn is_valid_config(config: &Config) -> bool {
-    !config.package_paths.is_empty()
-}
