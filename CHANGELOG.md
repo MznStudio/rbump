@@ -1,3 +1,11 @@
+## [0.1.8-beta.0] - 2026-12-13
+### 🩹 修复 Bug
+
+- [a001614](/-/commit/a001614ba0b44625e8bc24589740f455040880bd) 修复(.cnb.yml): 修复 crates_pipeline 锚点类型错误导致的发布失效 (.cnb.yml, .workbuddy/memory/2026-12-13.md)
+
+### 👷 CI/CD
+
+- [471d478](/-/commit/471d478df3f09d5594889ef400ebf26a692f91a1) CI(.cnb.yml): 添加 GitHub 同步流水线及 tag 触发规则 (.cnb.yml)
 
 ## [0.1.7] - 2026-12-13
 ### 🚀 新增功能
