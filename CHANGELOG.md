@@ -1,6 +1,12 @@
 
 
 
+
+## [0.1.4] - 2026-12-13
+### 🚀 新增功能
+
+- [8bc568d](/-/commit/8bc568dfed567479c33d9e2a10d7f8bfd99f0d90) 新增(core): 新增控制台美化与 CNB 手动发布配置 (.cnb.yml, .cnb/web_trigger.yml, .workbuddy/memory/2026-12-13.md, Cargo.lock, Cargo.toml, src/cli/errors.rs, src/cli/interactive.rs, src/core/version.rs, src/main.rs, src/utils/logger.rs)
+
 ## [0.1.3] - 2026-12-13
 ### 🩹 修复 Bug
 
