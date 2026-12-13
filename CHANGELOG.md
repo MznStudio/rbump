@@ -1,5 +1,11 @@
 
 
+
+## [0.1.3] - 2026-12-13
+### 🩹 修复 Bug
+
+- [7d6e325](/-/commit/7d6e325a02e74aaa1f223f0e74c41f201df8f7c1) 修复(.workbuddy): 修正 semver 版本递增逻辑对齐 npm 规则 (.workbuddy/memory/2026-12-13.md, src/utils/semver.rs)
+
 ## [0.1.3-beta.0] - 2026-12-13
 ### 📝 其他
 
