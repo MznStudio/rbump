@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use rbump::cli::args::Cli;
-use rbump::cli::errors::display_error;
+use rbump::cli::errors::{batch_exit_code, display_error};
 use rbump::cli::interactive::{confirm_continue, select_version_interactive};
 use rbump::core::git::GitManager;
 use rbump::core::provider::{VersionProvider, NodeVersionProvider, RustVersionProvider};
@@ -478,8 +478,12 @@ fn run_batch_all(
             );
         }
 
-        utils::logger::success("所有包版本更新完成");
-        return Ok(ExitCode::SUCCESS);
+        // 部分包失败时返回非零退出码，让 CI 能识别批量更新的失败（P2-3）。
+        // 成功的包已正常提交，此处只影响进程退出状态与收尾文案。
+        if errors == 0 {
+            utils::logger::success("所有包版本更新完成");
+        }
+        return Ok(ExitCode::from(batch_exit_code(errors)));
     }
 
     // 显式类型（如 rbump all patch）：保持一次性批量更新，与原版单 tag 行为一致

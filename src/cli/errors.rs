@@ -103,3 +103,22 @@ pub fn display_error(error: &anyhow::Error) {
         logger::hint(solution);
     }
 }
+
+/// 批量更新结束后的退出码（0 = 全部成功，1 = 有包更新失败）。
+/// 抽成纯函数以便脱离 TTY 交互分支测试：任何一个包失败都必须让 CLI 返回非零。
+pub fn batch_exit_code(failed_count: usize) -> u8 {
+    if failed_count > 0 { 1 } else { 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 部分包失败时批量更新必须返回非零退出码（P2-3）。
+    #[test]
+    fn test_batch_partial_failure_returns_nonzero() {
+        assert_eq!(batch_exit_code(0), 0, "全部成功应返回 0");
+        assert_eq!(batch_exit_code(1), 1, "有 1 个包失败应返回非零");
+        assert_eq!(batch_exit_code(3), 1, "有 3 个包失败应返回非零");
+    }
+}
