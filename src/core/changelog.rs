@@ -13,6 +13,9 @@ static RE_COMMIT_TYPE: LazyLock<Regex> =
 static RE_STRIP_TYPE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\w+)(?:\([^)]+\))?:\s*").unwrap());
 static RE_HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^#{1,3}\s+").unwrap());
+// 版本条目二级标题：KeepAChangelog `## [1.0.0]` / Conventional `## 1.0.0`，不含 `# Changelog` 主标题
+static RE_VERSION_HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^##\s+\[?\d+[\d.]*\]?").unwrap());
 static RE_KEEPACHANGELOG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## \[\d+\.\d+\.\d+\]").unwrap());
 static RE_CONVENTIONAL_1: LazyLock<Regex> =
@@ -275,13 +278,21 @@ impl ChangelogManager {
                 .map_err(|e| anyhow!("写入 CHANGELOG 失败: {}", e))?;
         } else {
             let mut content = content;
-            // 插入位置：首个 ^#{1,3}\s+ 标题之前；entry 末尾补一个空行与旧内容分隔
-            if let Some(m) = RE_HEADING.find(&content) {
-                let insert_index = m.start();
-                content.insert_str(insert_index, &format!("{}\n\n", entry.trim_end_matches('\n')));
-                // 清理插入点前残留的连续空行，确保文件顶部与标题之间不超过一个空行
+            // 插入位置：新版本条目属于二级标题（## x.y.z），应插在第一个二级版本条目前，
+            // 而不是文件里第一个 #/##/### 标题前——否则会把 `# Changelog` 主标题顶到后面。
+            // 找不到二级标题但有主标题时，退而插到主标题首行之后。
+            let entry_block = format!("{}\n\n", entry.trim_end_matches('\n'));
+            if let Some(m) = RE_VERSION_HEADING.find(&content) {
+                content.insert_str(m.start(), &entry_block);
                 let cleaned = content.trim_start_matches('\n');
                 content = cleaned.to_string();
+            } else if let Some(m) = RE_HEADING.find(&content) {
+                // 主标题（# Changelog / # 更新日志）：插到该行末尾之后，保留主标题在文件开头
+                let line_end = content[m.start()..]
+                    .find('\n')
+                    .map(|off| m.start() + off + 1)
+                    .unwrap_or(content.len());
+                content.insert_str(line_end, &format!("\n{}", entry.trim_end_matches('\n')));
             } else {
                 content.push_str(&format!("\n{}", entry.trim_end_matches('\n')));
             }
@@ -336,7 +347,7 @@ mod tests {
         assert_eq!(m.infer_scope_from_files(&[]), "");
     }
 
-    /// 顶部空行不可累积：连续更新多次后，文件必须以版本标题开头。
+    /// 顶部空行不可累积：连续更新多次后，文件以主标题开头，最新版本为第一个版本条目。
     #[test]
     fn test_no_leading_blank_lines_after_repeated_updates() {
         let dir = std::env::temp_dir().join(format!("rbump-changelog-blank-{}", std::process::id()));
@@ -356,7 +367,51 @@ mod tests {
             "CHANGELOG 顶部不应出现空行，实际开头: {:?}",
             &content[..content.len().min(20)]
         );
-        assert!(content.starts_with("## [0.1.3]"), "最新版本必须位于文件首行");
+        assert!(
+            content.starts_with("# Changelog"),
+            "主标题必须保留在文件开头，实际: {:?}",
+            content.chars().take(30).collect::<String>()
+        );
+        let latest = content.find("## [0.1.3]").expect("最新版本条目应存在");
+        let previous = content.find("## [0.1.2]").expect("上一版本条目应存在");
+        assert!(latest < previous, "版本条目必须倒序：最新版本在上一版本之前");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 文件含主标题时，新版本条目应插在主标题之后、旧版本之前（P2-1）。
+    #[test]
+    fn test_insert_below_main_heading() {
+        let dir = std::env::temp_dir().join(format!("rbump-changelog-heading-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("CHANGELOG.md"),
+            "# Changelog\n\n## [1.0.0] - 2026-01-01\n\n- abc1234 初始化\n",
+        )
+        .unwrap();
+        let m = ChangelogManager::new(&dir);
+        let commits = vec![Commit {
+            hash: "fedcba9876543210".to_string(),
+            message: "fix: 修复插入位置".to_string(),
+            files: vec!["src/main.rs".to_string()],
+        }];
+        m.update_changelog("1.0.1", &commits, None, None).unwrap();
+
+        let content = fs::read_to_string(dir.join("CHANGELOG.md")).unwrap();
+        assert!(
+            content.starts_with("# Changelog"),
+            "主标题必须保留在文件开头，实际: {:?}",
+            content.chars().take(30).collect::<String>()
+        );
+        let main_pos = content.find("# Changelog").unwrap();
+        let new_pos = content.find("## [1.0.1]").expect("新版本条目应存在");
+        let old_pos = content.find("## [1.0.0]").expect("旧版本条目应保留");
+        assert!(
+            main_pos < new_pos && new_pos < old_pos,
+            "新版本应插在主标题之后、旧版本之前: main={} new={} old={}",
+            main_pos,
+            new_pos,
+            old_pos
+        );
         fs::remove_dir_all(&dir).ok();
     }
 }
