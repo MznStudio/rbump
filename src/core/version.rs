@@ -6,11 +6,12 @@ use anyhow::{anyhow, Result};
 
 use crate::core::changelog::{infer_release_type, ChangelogManager};
 use crate::core::git::GitManager;
-use crate::core::provider::{provider_for_path, project_type_for_path, tag_name_for};
+use crate::core::provider::{project_type_for_path, provider_for_path, tag_name_for};
+use crate::i18n::{self, tr};
 use crate::types::*;
 use crate::utils::logger;
-use crate::utils::semver as sv;
 use crate::utils::security;
+use crate::utils::semver as sv;
 
 /// 版本管理器（对齐原 VersionManager.ts）
 pub struct VersionManager {
@@ -26,7 +27,7 @@ impl VersionManager {
     pub fn new(config: Config, root_dir: &Path) -> Result<Self> {
         let package_paths = config.package_paths.clone();
         if package_paths.is_empty() {
-            return Err(anyhow!("Invalid config: no valid package paths"));
+            return Err(anyhow!("{}", i18n::t().err_no_valid_packages));
         }
         Ok(VersionManager {
             config,
@@ -39,7 +40,11 @@ impl VersionManager {
     }
 
     /// 统一的版本计算（对齐 calculateNewVersion）
-    pub fn calculate_new_version(&self, current_version: &str, release_type: ReleaseType) -> Result<String> {
+    pub fn calculate_new_version(
+        &self,
+        current_version: &str,
+        release_type: ReleaseType,
+    ) -> Result<String> {
         let new_version = match release_type {
             ReleaseType::Major => sv::inc_major(current_version)?,
             ReleaseType::Minor => sv::inc_minor(current_version)?,
@@ -105,10 +110,12 @@ impl VersionManager {
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| resolved_pkg_path.clone());
         let resolved_root_dir = crate::utils::path::clean_path(&self.root_dir);
-        let is_node_root = pkg_path.ends_with("package.json") && resolved_pkg_dir == resolved_root_dir;
+        let is_node_root =
+            pkg_path.ends_with("package.json") && resolved_pkg_dir == resolved_root_dir;
         // 与 Node 主包判定保持一致：只有位于仓库根目录的 Cargo.toml 才算默认包，
         // 否则 workspace 子包（crates/*/Cargo.toml）会被误判为默认包并错误触发生成 CHANGELOG。
-        let is_rust_root = pkg_path.ends_with("Cargo.toml") && resolved_pkg_dir == resolved_root_dir;
+        let is_rust_root =
+            pkg_path.ends_with("Cargo.toml") && resolved_pkg_dir == resolved_root_dir;
 
         let is_single_package_mode = self.config.package_paths.len() == 1;
         let is_path_mode_root = is_single_package_mode && is_node_root;
@@ -123,19 +130,35 @@ impl VersionManager {
         let full_path = crate::utils::path::resolve(&self.root_dir, pkg_path);
         let pkg = provider_for_path(pkg_path)
             .get_package_info(&full_path)
-            .map_err(|e| anyhow!("读取文件失败 {}: {}", pkg_path, e))?;
+            .map_err(|e| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_read_failed,
+                "path" => pkg_path, "detail" => e.to_string())
+                )
+            })?;
         self.package_cache.insert(pkg_path.to_string(), pkg.clone());
         Ok(pkg)
     }
 
     fn save_package_info(&mut self, pkg_path: &str, pkg: &PackageInfo) -> Result<()> {
         if !security::validate_path(pkg_path, &self.root_dir) {
-            return Err(anyhow!("不安全的文件路径: {}", pkg_path));
+            return Err(anyhow!(
+                "{}",
+                tr!(i18n::t().err_unsafe_path,
+                "path" => pkg_path)
+            ));
         }
         let full_path = crate::utils::path::resolve(&self.root_dir, pkg_path);
         provider_for_path(pkg_path)
             .update_version(&full_path, &pkg.version)
-            .map_err(|e| anyhow!("写入文件失败 {}: {}", pkg_path, e))?;
+            .map_err(|e| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_write_failed,
+                "path" => pkg_path, "detail" => e.to_string())
+                )
+            })?;
         self.package_cache.insert(pkg_path.to_string(), pkg.clone());
         Ok(())
     }
@@ -155,20 +178,33 @@ impl VersionManager {
         let pkg_path = self
             .package_paths
             .get(package_name)
-            .ok_or_else(|| anyhow!("无效的包名: {}", package_name))?
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_invalid_package, "name" => package_name)
+                )
+            })?
             .clone();
         let pkg = self.get_package_info(&pkg_path)?;
 
         let new_version = match custom_version {
             Some(custom) => {
                 if !sv::is_valid_version(custom) {
-                    return Err(anyhow!("无效的自定义版本号: {}", custom));
+                    return Err(anyhow!(
+                        "{}",
+                        tr!(i18n::t().err_invalid_custom, "version" => custom)
+                    ));
                 }
                 custom.to_string()
             }
             None => self
                 .calculate_new_version(&pkg.version, release_type)
-                .map_err(|e| anyhow!("Version calculation failed: {}", e))?,
+                .map_err(|e| {
+                    anyhow!(
+                        "{}",
+                        tr!(i18n::t().err_version_calc, "detail" => e.to_string())
+                    )
+                })?,
         };
 
         Ok((pkg, new_version))
@@ -181,9 +217,13 @@ impl VersionManager {
         release_type: ReleaseType,
         options: &UpdateOptions,
     ) -> Result<PreviewResult> {
-        let auto_commit = options.auto_commit.unwrap_or_else(|| self.config.git.auto_commit());
+        let auto_commit = options
+            .auto_commit
+            .unwrap_or_else(|| self.config.git.auto_commit());
         let push = options.push.unwrap_or_else(|| self.config.git.push());
-        let changelog = options.changelog.unwrap_or_else(|| self.config.git.changelog());
+        let changelog = options
+            .changelog
+            .unwrap_or_else(|| self.config.git.changelog());
         let tag_prefix = options
             .tag_prefix
             .clone()
@@ -197,7 +237,9 @@ impl VersionManager {
                 self.package_paths
                     .keys()
                     .filter_map(|name| {
-                        selections.get(name).map(|sel| (name.clone(), sel.r#type, sel.custom_version.clone()))
+                        selections
+                            .get(name)
+                            .map(|sel| (name.clone(), sel.r#type, sel.custom_version.clone()))
                     })
                     .collect()
             } else {
@@ -207,7 +249,11 @@ impl VersionManager {
                     .collect()
             }
         } else {
-            vec![(pkg_name.to_string(), release_type, options.custom_version.clone())]
+            vec![(
+                pkg_name.to_string(),
+                release_type,
+                options.custom_version.clone(),
+            )]
         };
 
         for (name, rtype, custom) in targets {
@@ -216,7 +262,7 @@ impl VersionManager {
             let pkg_path = self
                 .package_paths
                 .get(&name)
-                .ok_or_else(|| anyhow!("无效的包名: {}", name))?;
+                .ok_or_else(|| anyhow!("{}", tr!(i18n::t().err_invalid_package, "name" => name)))?;
             let tag_name = tag_name_for(
                 project_type_for_path(pkg_path),
                 &pkg.name,
@@ -250,7 +296,9 @@ impl VersionManager {
         options: &UpdateOptions,
     ) -> UpdateResult {
         let dry_run = options.dry_run;
-        let auto_commit = options.auto_commit.unwrap_or_else(|| self.config.git.auto_commit());
+        let auto_commit = options
+            .auto_commit
+            .unwrap_or_else(|| self.config.git.auto_commit());
         let tag = options.tag.unwrap_or_else(|| self.config.git.tag());
         let tag_prefix = options
             .tag_prefix
@@ -259,15 +307,17 @@ impl VersionManager {
 
         let mut result = UpdateResult::default();
 
-        logger::info(&format!(
-            "正在更新 {}...",
-            if pkg_name == "all" { "所有包".to_string() } else { format!("包 {}", pkg_name) }
-        ));
+        let target = if pkg_name == "all" {
+            i18n::t().target_all.to_string()
+        } else {
+            tr!(i18n::t().target_package, "name" => pkg_name)
+        };
+        logger::info(&tr!(i18n::t().info_updating, "target" => target));
 
         let outcome = self.update_version_inner(pkg_name, release_type, options, &mut result);
 
         if let Err(e) = outcome {
-            logger::error(&format!("版本更新失败: {}", e));
+            logger::error(&tr!(i18n::t().err_update_failed, "detail" => e.to_string()));
             result.success = false;
             result.error = Some(e.to_string());
             return result;
@@ -316,8 +366,9 @@ impl VersionManager {
                     &tag_prefix,
                     Some(&tag_name),
                 ) {
-                    logger::warn(&format!("Git 操作失败: {}", e));
-                    result.error = Some(format!("Git 操作失败: {}", e));
+                    let detail = tr!(i18n::t().warn_git_op_failed, "detail" => e.to_string());
+                    logger::warn(&detail);
+                    result.error = Some(detail);
                 }
             } else {
                 // commit 失败属于关键步骤失败：必须写入 error，让调用方得到非零退出码。
@@ -328,19 +379,28 @@ impl VersionManager {
                     .and_then(|_| self.git_manager.commit(&commit_message))
                 {
                     Ok(()) => {
-                        if let Err(e) = self.git_manager.create_tag(&new_version, &tag_prefix, Some(&tag_name)) {
-                            logger::warn(&format!("创建 tag {} 失败: {}", tag_name, e));
+                        if let Err(e) =
+                            self.git_manager
+                                .create_tag(&new_version, &tag_prefix, Some(&tag_name))
+                        {
+                            logger::warn(
+                                &tr!(i18n::t().warn_tag_create_failed, "tag" => tag_name, "detail" => e.to_string()),
+                            );
                         }
 
                         if options.push.unwrap_or_else(|| self.config.git.push()) {
                             if let Err(e) = self.git_manager.push(true) {
-                                logger::warn(&format!("Git push 失败: {}", e));
+                                logger::warn(
+                                    &tr!(i18n::t().warn_git_push_failed, "detail" => e.to_string()),
+                                );
                             }
                         }
                     }
                     Err(e) => {
-                        logger::warn(&format!("Git 操作失败: {}", e));
-                        result.error = Some(format!("Git commit 失败: {}", e));
+                        let detail = tr!(i18n::t().warn_git_op_failed, "detail" => e.to_string());
+                        logger::warn(&detail);
+                        result.error =
+                            Some(tr!(i18n::t().err_git_commit_failed, "detail" => e.to_string()));
                     }
                 }
             }
@@ -362,7 +422,9 @@ impl VersionManager {
             .tag_prefix
             .clone()
             .unwrap_or_else(|| self.config.git.tag_prefix().to_string());
-        let changelog = options.changelog.unwrap_or_else(|| self.config.git.changelog());
+        let changelog = options
+            .changelog
+            .unwrap_or_else(|| self.config.git.changelog());
 
         // 计算目标集合
         let targets: Vec<(String, ReleaseType, Option<String>)> = if pkg_name == "all" {
@@ -371,7 +433,9 @@ impl VersionManager {
                 self.package_paths
                     .keys()
                     .filter_map(|name| {
-                        selections.get(name).map(|sel| (name.clone(), sel.r#type, sel.custom_version.clone()))
+                        selections
+                            .get(name)
+                            .map(|sel| (name.clone(), sel.r#type, sel.custom_version.clone()))
                     })
                     .collect()
             } else {
@@ -382,13 +446,23 @@ impl VersionManager {
             }
         } else {
             if !self.package_paths.contains_key(pkg_name) {
-                return Err(anyhow!("无效的包名: {}", pkg_name));
+                return Err(anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_invalid_package, "name" => pkg_name)
+                ));
             }
-            vec![(pkg_name.to_string(), release_type, options.custom_version.clone())]
+            vec![(
+                pkg_name.to_string(),
+                release_type,
+                options.custom_version.clone(),
+            )]
         };
 
         if targets.is_empty() {
-            return Err(anyhow!("无效的包名: {}", pkg_name));
+            return Err(anyhow!(
+                "{}",
+                tr!(i18n::t().err_invalid_package, "name" => pkg_name)
+            ));
         }
 
         let mut final_version: Option<String> = None;
@@ -445,7 +519,11 @@ impl VersionManager {
                     &tag_prefix,
                 );
                 if self.git_manager.tag_exists(&tag_name) {
-                    return Err(anyhow!("包 {} 的版本 {} 已存在（tag {}）", pkg.name, new_version, tag_name));
+                    return Err(anyhow!(
+                        "{}",
+                        tr!(i18n::t().err_version_exists,
+                        "name" => pkg.name, "version" => new_version, "tag" => tag_name)
+                    ));
                 }
             }
             resolved.push((name.clone(), pkg, new_version));
@@ -454,10 +532,8 @@ impl VersionManager {
         // 第二遍：全部校验通过后再写入文件
         for (name, pkg, new_version) in &resolved {
             if dry_run {
-                logger::info(&format!(
-                    "[dry-run] 将更新 {} 从 v{} 到 v{}",
-                    pkg.name, pkg.version, new_version
-                ));
+                logger::info(&tr!(i18n::t().info_dryrun_update,
+                    "name" => pkg.name, "old" => pkg.version, "new" => new_version));
             } else {
                 let updated_pkg = PackageInfo {
                     name: pkg.name.clone(),
@@ -466,10 +542,14 @@ impl VersionManager {
                 let path = self
                     .package_paths
                     .get(name)
-                    .ok_or_else(|| anyhow!("无效的包名: {}", name))?
+                    .ok_or_else(|| {
+                        anyhow!("{}", tr!(i18n::t().err_invalid_package, "name" => name))
+                    })?
                     .clone();
                 self.save_package_info(&path, &updated_pkg)?;
-                logger::info(&format!("已更新 {} 到 v{}", pkg.name, new_version));
+                logger::info(
+                    &tr!(i18n::t().info_updated, "name" => pkg.name, "version" => new_version),
+                );
             }
 
             result.updated_packages.push(UpdatedPackage {
@@ -484,7 +564,7 @@ impl VersionManager {
         if !dry_run && changelog {
             if let Some(final_version) = &final_version {
                 if options.is_batch_mode && !is_default_package {
-                    logger::info(&format!("子包 {} 跳过 CHANGELOG 生成", pkg_name));
+                    logger::info(&tr!(i18n::t().info_skip_changelog, "name" => pkg_name));
                 } else {
                     let commits = self.git_manager.get_commits_since_last_tag();
                     let package_name = if is_default_package {
@@ -496,11 +576,15 @@ impl VersionManager {
                     // 需要 &mut git_manager 获取链接；先收集 commits（已做），再逐条生成链接
                     let mut url_fn_commits: Vec<(String, Option<String>)> = vec![];
                     for c in &commits {
-                        let link = self.git_manager.get_commit_relative_path(&c.hash, custom_commit_path.as_deref());
+                        let link = self
+                            .git_manager
+                            .get_commit_relative_path(&c.hash, custom_commit_path.as_deref());
                         url_fn_commits.push((c.hash.clone(), link));
                     }
-                    let url_map: HashMap<String, Option<String>> = url_fn_commits.into_iter().collect();
-                    let lookup = |hash: &str| -> Option<String> { url_map.get(hash).cloned().flatten() };
+                    let url_map: HashMap<String, Option<String>> =
+                        url_fn_commits.into_iter().collect();
+                    let lookup =
+                        |hash: &str| -> Option<String> { url_map.get(hash).cloned().flatten() };
 
                     if let Err(e) = self.changelog_manager.update_changelog(
                         final_version,
@@ -508,7 +592,9 @@ impl VersionManager {
                         package_name.as_deref(),
                         Some(&lookup),
                     ) {
-                        logger::warn(&format!("CHANGELOG 生成失败: {}", e));
+                        logger::warn(
+                            &tr!(i18n::t().warn_changelog_failed, "detail" => e.to_string()),
+                        );
                     }
                 }
             }
@@ -516,11 +602,17 @@ impl VersionManager {
 
         // 发布（命令已在写入前统一校验；此处按包路径选对应生态的默认命令）
         if !dry_run && options.publish {
-            for name in targets.iter().map(|(name, _, _)| name.clone()).collect::<Vec<_>>() {
+            for name in targets
+                .iter()
+                .map(|(name, _, _)| name.clone())
+                .collect::<Vec<_>>()
+            {
                 let pkg_path = self
                     .package_paths
                     .get(&name)
-                    .ok_or_else(|| anyhow!("无效的包名: {}", name))?
+                    .ok_or_else(|| {
+                        anyhow!("{}", tr!(i18n::t().err_invalid_package, "name" => name))
+                    })?
                     .clone();
                 let publish_command = self
                     .config
@@ -533,10 +625,17 @@ impl VersionManager {
                     .map(|p| p.to_path_buf())
                     .unwrap_or_else(|| self.root_dir.clone());
 
-                let progress = logger::spinner(format!("正在发布 {}...", pkg.name));
-                logger::debug(&format!("执行: {} (目录: {})", publish_command, pkg_dir.display()));
+                let progress =
+                    logger::spinner(tr!(i18n::t().spinner_publishing, "name" => pkg.name));
+                logger::debug(
+                    &tr!(i18n::t().debug_exec, "cmd" => publish_command, "dir" => pkg_dir.display().to_string()),
+                );
 
-                let program = publish_command.split_whitespace().next().unwrap_or(&publish_command).to_string();
+                let program = publish_command
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or(&publish_command)
+                    .to_string();
                 let status_result = Command::new(&program)
                     .args(publish_command.split_whitespace().skip(1))
                     .current_dir(&pkg_dir)
@@ -544,10 +643,18 @@ impl VersionManager {
                 if let Some(progress) = &progress {
                     progress.finish_and_clear();
                 }
-                let status = status_result.map_err(|e| anyhow!("无法启动发布命令: {}", e))?;
+                let status = status_result.map_err(|e| {
+                    anyhow!(
+                        "{}",
+                        tr!(i18n::t().err_start_publish, "detail" => e.to_string())
+                    )
+                })?;
 
                 if !status.success() {
-                    return Err(anyhow!("发布失败 {}: 退出码 {:?}", pkg.name, status.code()));
+                    return Err(anyhow!(
+                        "{}",
+                        tr!(i18n::t().err_publish_failed, "name" => pkg.name, "code" => format!("{:?}", status.code()))
+                    ));
                 }
                 result.published_packages.push(pkg.name.clone());
             }
@@ -560,7 +667,10 @@ impl VersionManager {
     fn build_commit_message(&self, pkg_name: &str, updated: &[UpdatedPackage]) -> String {
         let configured = self.config.git.commit_message();
         if configured != "chore: bump version to {{newVersion}}" {
-            let first_version = updated.first().map(|p| p.new_version.as_str()).unwrap_or("");
+            let first_version = updated
+                .first()
+                .map(|p| p.new_version.as_str())
+                .unwrap_or("");
             configured.replace("{{newVersion}}", first_version)
         } else if pkg_name == "all" {
             let version_info = updated
@@ -570,7 +680,10 @@ impl VersionManager {
                 .join(", ");
             format!("chore: bump version for all packages\n\n{}", version_info)
         } else {
-            let first_version = updated.first().map(|p| p.new_version.as_str()).unwrap_or("");
+            let first_version = updated
+                .first()
+                .map(|p| p.new_version.as_str())
+                .unwrap_or("");
             format!("chore: bump version for {} to v{}", pkg_name, first_version)
         }
     }
@@ -590,8 +703,12 @@ impl VersionManager {
         };
         if tag && !packages_slice.is_empty() {
             let packages = packages_slice.to_vec();
-            if let Err(e) = self.git_manager.add_files(&["-A"]).and_then(|_| self.git_manager.commit(commit_message)) {
-                logger::warn(&format!("Git 操作失败: {}", e));
+            if let Err(e) = self
+                .git_manager
+                .add_files(&["-A"])
+                .and_then(|_| self.git_manager.commit(commit_message))
+            {
+                logger::warn(&tr!(i18n::t().warn_git_op_failed, "detail" => e.to_string()));
                 return;
             }
 
@@ -610,18 +727,26 @@ impl VersionManager {
                     tag_prefix,
                 );
                 // create_tag 内部已打印成功日志，此处仅处理失败分支，避免重复输出
-                if let Err(e) = self.git_manager.create_tag(&pkg.new_version, tag_prefix, Some(&tag_name)) {
-                    logger::warn(&format!("为 {} 创建 tag 失败: {}", pkg.name, e));
+                if let Err(e) =
+                    self.git_manager
+                        .create_tag(&pkg.new_version, tag_prefix, Some(&tag_name))
+                {
+                    logger::warn(
+                        &tr!(i18n::t().warn_tag_create_pkg_failed, "name" => pkg.name, "detail" => e.to_string()),
+                    );
                 }
             }
 
             if push {
                 if let Err(e) = self.git_manager.push(true) {
-                    logger::warn(&format!("Git push 失败: {}", e));
+                    logger::warn(&tr!(i18n::t().warn_git_push_failed, "detail" => e.to_string()));
                 }
             }
-        } else if let Err(e) = self.git_manager.commit_and_push(commit_message, push, false, None, "v", None) {
-            logger::warn(&format!("Git 操作失败: {}", e));
+        } else if let Err(e) =
+            self.git_manager
+                .commit_and_push(commit_message, push, false, None, "v", None)
+        {
+            logger::warn(&tr!(i18n::t().warn_git_op_failed, "detail" => e.to_string()));
         }
     }
 }

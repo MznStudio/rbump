@@ -2,6 +2,7 @@ use console::{style, Style};
 use dialoguer::theme::ColorfulTheme;
 use dialoguer::{Confirm, Input, Select};
 
+use crate::i18n::{self, tr};
 use crate::types::{Config, ReleaseType, VersionSelection};
 use crate::utils::semver as sv;
 
@@ -45,8 +46,12 @@ fn preview_of(current: &str, t: ReleaseType, conventional_version: Option<&str>)
                 sv::inc_prepatch(current, "beta").unwrap_or_else(|_| current.to_string())
             }
         }
-        ReleaseType::PreMinor => sv::inc_preminor(&base(), "beta").unwrap_or_else(|_| current.to_string()),
-        ReleaseType::PreMajor => sv::inc_premajor(&base(), "beta").unwrap_or_else(|_| current.to_string()),
+        ReleaseType::PreMinor => {
+            sv::inc_preminor(&base(), "beta").unwrap_or_else(|_| current.to_string())
+        }
+        ReleaseType::PreMajor => {
+            sv::inc_premajor(&base(), "beta").unwrap_or_else(|_| current.to_string())
+        }
         ReleaseType::AsIs => current.to_string(),
     }
 }
@@ -72,8 +77,14 @@ pub fn select_version_interactive(
 
     let items: Vec<String> = types
         .iter()
-        .map(|t| format!("{} {}", t.as_str(), preview_of(current_version, *t, conventional_version)))
-        .chain(std::iter::once("custom ...".to_string()))
+        .map(|t| {
+            format!(
+                "{} {}",
+                t.as_str(),
+                preview_of(current_version, *t, conventional_version)
+            )
+        })
+        .chain(std::iter::once(i18n::t().custom_item.to_string()))
         .collect();
 
     let default_index = config
@@ -84,9 +95,9 @@ pub fn select_version_interactive(
 
     let theme = theme();
     let selection = Select::with_theme(&theme)
-        .with_prompt(format!(
-            "[{}] Current version {}",
-            display_name, current_version
+        .with_prompt(tr!(i18n::t().select_prompt,
+            "name" => display_name,
+            "version" => current_version
         ))
         .items(&items)
         .default(default_index)
@@ -94,13 +105,14 @@ pub fn select_version_interactive(
 
     if selection == types.len() {
         // custom
+        let invalid_hint = i18n::t().invalid_semver.to_string();
         let custom: String = Input::with_theme(&theme)
-            .with_prompt("Enter custom version")
-            .validate_with(|input: &String| {
+            .with_prompt(i18n::t().custom_prompt)
+            .validate_with(move |input: &String| {
                 if sv::is_valid_version(input) {
                     Ok(())
                 } else {
-                    Err("Please enter a valid semver version".to_string())
+                    Err(invalid_hint.clone())
                 }
             })
             .interact_text()?;
@@ -119,16 +131,22 @@ pub fn select_version_interactive(
 /// 脏工作区确认（对齐原 inquirer confirm 流程）
 pub fn confirm_continue(dry_run: bool) -> anyhow::Result<bool> {
     let message = if dry_run {
-        "是否继续（dry-run 模式不会实际提交更改）?"
+        i18n::t().confirm_dryrun
     } else {
-        "是否提交这些更改并继续?"
+        i18n::t().confirm_commit
     };
     let theme = theme();
     Confirm::with_theme(&theme)
         .with_prompt(message)
         .default(true)
         .interact()
-        .map_err(|e| anyhow::anyhow!("交互确认失败: {}", e))
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "{}",
+                tr!(i18n::t().err_confirm_failed,
+            "detail" => e.to_string())
+            )
+        })
 }
 
 #[cfg(test)]
@@ -143,9 +161,15 @@ mod tests {
             "菜单 conventional 行应显示 commit 推断结果，而非固定 patch"
         );
         // 未传推断结果时保持旧行为，避免影响无 git 场景
-        assert_eq!(preview_of("1.0.0", ReleaseType::Conventional, None), "1.0.1");
+        assert_eq!(
+            preview_of("1.0.0", ReleaseType::Conventional, None),
+            "1.0.1"
+        );
         // 其他类型不受影响
-        assert_eq!(preview_of("1.0.0", ReleaseType::Major, Some("1.1.0")), "2.0.0");
+        assert_eq!(
+            preview_of("1.0.0", ReleaseType::Major, Some("1.1.0")),
+            "2.0.0"
+        );
     }
 
     /// 菜单显示值必须与正式计算值逐项一致（conventional 已单独核对，此处排除）。
@@ -190,7 +214,10 @@ mod tests {
                     .calculate_new_version(version, t)
                     .unwrap_or_else(|_| version.to_string());
                 if menu != actual {
-                    mismatches.push(format!("{} {:?}: 菜单={} 实际={}", version, t, menu, actual));
+                    mismatches.push(format!(
+                        "{} {:?}: 菜单={} 实际={}",
+                        version, t, menu, actual
+                    ));
                 }
             }
         }

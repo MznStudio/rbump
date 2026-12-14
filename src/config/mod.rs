@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::i18n::{self, tr};
 use crate::types::Config;
 
 /// 支持的配置文件候选名（按优先级）。仅 TOML / YAML，明确不支持 JS 生态配置格式。
@@ -50,22 +51,25 @@ fn load_config_impl(root_dir: &Path, require_packages: bool) -> Result<Config> {
 }
 
 fn load_config_file(path: &Path, require_packages: bool) -> Result<Config> {
-    let content = fs::read_to_string(path)
-        .with_context(|| format!("读取文件失败 {}", path.display()))?;
+    let content = fs::read_to_string(path).with_context(
+        || tr!(i18n::t().err_read_failed_short, "path" => path.display().to_string()),
+    )?;
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default();
 
     let mut config: Config = match ext {
-        "toml" => toml::from_str(&content)
-            .with_context(|| format!("配置文件解析失败（TOML）: {}", path.display()))?,
-        "yaml" | "yml" => serde_yaml::from_str(&content)
-            .with_context(|| format!("配置文件解析失败（YAML）: {}", path.display()))?,
+        "toml" => toml::from_str(&content).with_context(
+            || tr!(i18n::t().err_config_toml, "path" => path.display().to_string()),
+        )?,
+        "yaml" | "yml" => serde_yaml::from_str(&content).with_context(
+            || tr!(i18n::t().err_config_yaml, "path" => path.display().to_string()),
+        )?,
         other => {
             return Err(anyhow::anyhow!(
-                "不支持的配置文件格式: .{}（仅支持 .toml / .yaml / .yml）",
-                other
+                "{}",
+                tr!(i18n::t().err_config_format, "ext" => other)
             ))
         }
     };
@@ -99,7 +103,10 @@ push = false
 
         let config = load_config(&dir).unwrap();
         assert_eq!(config.package_paths.len(), 2);
-        assert_eq!(config.package_paths.get("cli").unwrap(), "packages/cli/package.json");
+        assert_eq!(
+            config.package_paths.get("cli").unwrap(),
+            "packages/cli/package.json"
+        );
         assert!(!config.git.push());
         assert_eq!(config.git.tag_prefix(), "v");
         assert!(config.used_config_path.is_some());

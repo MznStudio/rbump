@@ -1,3 +1,4 @@
+use crate::i18n::{self, tr};
 use indexmap::IndexMap;
 use std::collections::HashMap;
 use std::fmt;
@@ -59,7 +60,7 @@ impl std::str::FromStr for ReleaseType {
             .iter()
             .find(|t| t.as_str() == s)
             .copied()
-            .ok_or_else(|| anyhow::anyhow!("不支持的版本类型: {}（支持: major, minor, patch, pre-patch, pre-minor, pre-major, next, as-is, conventional）", s))
+            .ok_or_else(|| anyhow::anyhow!("{}", tr!(i18n::t().err_unsupported_type, "type" => s)))
     }
 }
 
@@ -103,7 +104,9 @@ pub struct GitConfig {
 
 impl GitConfig {
     pub fn commit_message(&self) -> &str {
-        self.commit_message.as_deref().unwrap_or("chore: bump version to {{newVersion}}")
+        self.commit_message
+            .as_deref()
+            .unwrap_or("chore: bump version to {{newVersion}}")
     }
     pub fn auto_commit(&self) -> bool {
         self.auto_commit.unwrap_or(true)

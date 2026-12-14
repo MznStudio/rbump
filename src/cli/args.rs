@@ -1,12 +1,13 @@
-use clap::Parser;
+use clap::{Command, CommandFactory, FromArgMatches, Parser};
 
+use crate::i18n::{self, Lang};
 use crate::types::ReleaseType;
 
 /// rbump — 企业级版本管理工具（独立 Rust 实现）
 ///
 /// 支持单包和 monorepo 场景；配置仅支持 .rbump.config.toml / .yaml
 #[derive(Debug, Parser)]
-#[command(name = "rbump", version, disable_help_flag = false, after_help = HELP_FOOTER)]
+#[command(name = "rbump", version)]
 pub struct Cli {
     /// 要更新的包名称、\"all\"（更新所有包）或项目目录路径
     #[arg(value_name = "PACKAGE|PATH")]
@@ -63,6 +64,10 @@ pub struct Cli {
     /// 启用 Rust 项目模式，更新 Cargo.toml 中的版本号
     #[arg(short = 'r', long)]
     pub rust: bool,
+
+    /// 输出语言：zh（中文）/ en（English）
+    #[arg(short = 'L', long, value_name = "LANG")]
+    pub lang: Option<String>,
 }
 
 impl Cli {
@@ -90,23 +95,78 @@ impl Cli {
     }
 }
 
-/// `--help` 末尾的用法示例，挂到 clap 的 after_help
-pub const HELP_FOOTER: &str = r#"
-示例:
-  rbump components patch        # 将 components 包升级一个补丁版本
-  rbump all minor               # 将所有包升级一个小版本
-  rbump plugins major --dry-run # 试运行升级 plugins 包主版本
-  rbump core patch --no-push    # 更新版本并提交到本地，但不推送
-  rbump components patch --publish  # 更新版本并发布
+/// 构造带本地化 help 的 clap Command。
+///
+/// clap derive 的 doc comment 是静态中文，无法满足运行时切换语言，
+/// 因此在解析前按当前语言重写 about / after_help / 各参数 help。
+pub fn localized_command() -> Command {
+    let m = i18n::t();
+    let mut cmd = Cli::command();
+    cmd = cmd
+        .about(m.cli_about)
+        .long_about(m.cli_about)
+        .after_help(m.cli_after_help);
 
-  # 路径模式（直接指定项目目录）
-  rbump ./packages/my-pkg       # 更新 ./packages/my-pkg 目录下的 package.json
-  rbump ../other-project minor  # 更新上级目录的项目
+    for (id, help) in [
+        ("package", m.help_package),
+        ("type", m.help_type),
+        ("dry_run", m.help_dry_run),
+        ("verbose", m.help_verbose),
+        ("no_commit", m.help_no_commit),
+        ("no_push", m.help_no_push),
+        ("no_tag", m.help_no_tag),
+        ("tag_prefix", m.help_tag_prefix),
+        ("no_changelog", m.help_no_changelog),
+        ("custom", m.help_custom),
+        ("allow_uncommitted", m.help_allow_uncommitted),
+        ("publish", m.help_publish),
+        ("show_config", m.help_show_config),
+        ("rust", m.help_rust),
+        ("lang", m.help_lang),
+    ] {
+        cmd = cmd.mut_arg(id, |a| a.help(help).long_help(None));
+    }
+    cmd
+}
 
-  # Rust 项目模式（更新 Cargo.toml）
-  rbump --rust patch            # 更新当前目录 Rust 项目的补丁版本
-  rbump ./backend -r -d         # 试运行模式更新指定目录下的 Rust 项目
+/// 从原始命令行中预扫描 `--lang` / `-L`，以便在解析（及生成 help）之前确定语言。
+fn pre_scan_lang() -> Option<Lang> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if let Some(v) = arg.strip_prefix("--lang=") {
+            if let Some(l) = Lang::parse(v) {
+                return Some(l);
+            }
+        } else if arg == "--lang" || arg == "-L" {
+            if let Some(v) = args.get(i + 1) {
+                if let Some(l) = Lang::parse(v) {
+                    return Some(l);
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
 
-配置: 仅支持 .rbump.config.toml / .rbump.config.yaml（可用 RBUMP_CONFIG 显式指定）
-"#;
+/// 解析 CLI：先确定语言，再生成对应语言的 help 并解析。
+pub fn parse_cli() -> Cli {
+    // 预扫描 --lang，交给 detect 统一处理（含 RBUMP_LANG / locale 回退）
+    let pre = pre_scan_lang();
+    i18n::set_lang(i18n::detect(pre));
+    let matches = localized_command().get_matches();
+    Cli::from_arg_matches(&matches).expect("clap matches should parse into Cli")
+}
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_localized_command_has_lang_arg() {
+        let cmd = localized_command();
+        assert!(cmd.get_arguments().any(|a| a.get_id() == "lang"));
+    }
+}

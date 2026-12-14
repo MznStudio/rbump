@@ -1,10 +1,14 @@
+use crate::i18n::{self, tr};
 use anyhow::{anyhow, Result};
 use semver::{BuildMetadata, Prerelease, Version};
 
 /// 宽松解析版本号：容忍前导 `v`/`=`，容忍缺省 patch 位（1.2 → 1.2.0）
 pub fn parse_version(input: &str) -> Result<Version> {
     let s = input.trim();
-    let s = s.strip_prefix('v').or_else(|| s.strip_prefix('=')).unwrap_or(s);
+    let s = s
+        .strip_prefix('v')
+        .or_else(|| s.strip_prefix('='))
+        .unwrap_or(s);
     if let Ok(v) = Version::parse(s) {
         return Ok(v);
     }
@@ -21,7 +25,10 @@ pub fn parse_version(input: &str) -> Result<Version> {
             }
         }
     }
-    Err(anyhow!("无效的版本号: {}", input))
+    Err(anyhow!(
+        "{}",
+        tr!(i18n::t().err_invalid_version, "input" => input)
+    ))
 }
 
 pub fn is_valid_version(input: &str) -> bool {
@@ -29,7 +36,9 @@ pub fn is_valid_version(input: &str) -> bool {
 }
 
 pub fn is_prerelease(input: &str) -> bool {
-    parse_version(input).map(|v| !v.pre.is_empty()).unwrap_or(false)
+    parse_version(input)
+        .map(|v| !v.pre.is_empty())
+        .unwrap_or(false)
 }
 
 pub fn get_major(input: &str) -> Option<u64> {
@@ -173,7 +182,10 @@ mod tests {
         assert!(parse_version("99999999999999999999999.1").is_err());
         assert!(parse_version("1.99999999999999999999999").is_err());
         // u64 最大值仍是合法版本号
-        assert_eq!(parse_version("18446744073709551615").unwrap().to_string(), "18446744073709551615.0.0");
+        assert_eq!(
+            parse_version("18446744073709551615").unwrap().to_string(),
+            "18446744073709551615.0.0"
+        );
     }
 
     #[test]
@@ -210,23 +222,47 @@ mod tests {
         assert_eq!(inc_prepatch("1.2.3", "beta").unwrap(), "1.2.4-beta.0");
         assert_eq!(inc_preminor("1.2.3", "beta").unwrap(), "1.3.0-beta.0");
         assert_eq!(inc_premajor("1.2.3", "beta").unwrap(), "2.0.0-beta.0");
-        assert_eq!(inc_prerelease("1.2.3-beta.0", "beta").unwrap(), "1.2.3-beta.1");
-        assert_eq!(inc_prerelease("1.2.3-beta", "beta").unwrap(), "1.2.3-beta.0");
+        assert_eq!(
+            inc_prerelease("1.2.3-beta.0", "beta").unwrap(),
+            "1.2.3-beta.1"
+        );
+        assert_eq!(
+            inc_prerelease("1.2.3-beta", "beta").unwrap(),
+            "1.2.3-beta.0"
+        );
         assert_eq!(inc_prerelease("1.2.3", "beta").unwrap(), "1.2.4-beta.0");
     }
 
     #[test]
     fn test_inc_prerelease_ident_mismatch() {
         // 首段标识 ≠ 传入 ident 时重置为 ident.0（对齐 npm semver）
-        assert_eq!(inc_prerelease("1.0.0-rc.0", "beta").unwrap(), "1.0.0-beta.0");
-        assert_eq!(inc_prerelease("1.0.0-alpha.2", "beta").unwrap(), "1.0.0-beta.0");
+        assert_eq!(
+            inc_prerelease("1.0.0-rc.0", "beta").unwrap(),
+            "1.0.0-beta.0"
+        );
+        assert_eq!(
+            inc_prerelease("1.0.0-alpha.2", "beta").unwrap(),
+            "1.0.0-beta.0"
+        );
         // 无点分隔的 beta1 首段 ≠ beta → 重置
-        assert_eq!(inc_prerelease("1.0.0-beta1", "beta").unwrap(), "1.0.0-beta.0");
+        assert_eq!(
+            inc_prerelease("1.0.0-beta1", "beta").unwrap(),
+            "1.0.0-beta.0"
+        );
         // 首段相同才自增末位；第二段是数字则继续 +1（beta.2.3 → beta.2.4）
-        assert_eq!(inc_prerelease("1.0.0-beta.9", "beta").unwrap(), "1.0.0-beta.10");
-        assert_eq!(inc_prerelease("1.0.0-beta.2.3", "beta").unwrap(), "1.0.0-beta.2.4");
+        assert_eq!(
+            inc_prerelease("1.0.0-beta.9", "beta").unwrap(),
+            "1.0.0-beta.10"
+        );
+        assert_eq!(
+            inc_prerelease("1.0.0-beta.2.3", "beta").unwrap(),
+            "1.0.0-beta.2.4"
+        );
         // 第二段非数字 → 重置为 beta.0
-        assert_eq!(inc_prerelease("1.0.0-beta.x", "beta").unwrap(), "1.0.0-beta.0");
+        assert_eq!(
+            inc_prerelease("1.0.0-beta.x", "beta").unwrap(),
+            "1.0.0-beta.0"
+        );
     }
 
     #[test]

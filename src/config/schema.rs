@@ -1,3 +1,4 @@
+use crate::i18n::{self, tr};
 use crate::types::Config;
 
 /// 校验配置（对齐 schema.ts 的 validateConfig）
@@ -7,24 +8,27 @@ pub fn validate_config_with(config: &Config, require_packages: bool) -> anyhow::
 
     if let Some(msg) = &config.git.commit_message {
         if msg.trim().is_empty() {
-            errors.push("git.commitMessage 不能为空".to_string());
+            errors.push(i18n::t().schema_commit_message_empty.to_string());
         }
     }
 
     if let Some(prefix) = &config.git.tag_prefix {
         if prefix.trim().is_empty() {
-            errors.push("git.tagPrefix 不能为空".to_string());
+            errors.push(i18n::t().schema_tag_prefix_empty.to_string());
         }
     }
 
     if require_packages && config.package_paths.is_empty() {
-        errors.push("packagePaths 不能为空".to_string());
+        errors.push(i18n::t().schema_packages_empty.to_string());
     }
 
     if errors.is_empty() {
         Ok(())
     } else {
-        Err(anyhow::anyhow!("配置错误:\n{}", errors.join("\n")))
+        Err(anyhow::anyhow!(
+            "{}",
+            tr!(i18n::t().schema_error, "errors" => errors.join("\n"))
+        ))
     }
 }
 

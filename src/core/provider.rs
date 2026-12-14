@@ -2,6 +2,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
+use crate::i18n::{self, tr};
 use crate::types::{PackageInfo, ProjectType};
 
 /// 版本文件访问抽象（对齐原 IVersionProvider）
@@ -13,7 +14,12 @@ pub trait VersionProvider {
     fn update_version(&self, file_path: &Path, new_version: &str) -> Result<()>;
 
     /// tag 命名规则
-    fn default_tag_format(&self, package_name: &str, version: &str, is_default_package: bool) -> String;
+    fn default_tag_format(
+        &self,
+        package_name: &str,
+        version: &str,
+        is_default_package: bool,
+    ) -> String;
 }
 
 /// Node 项目：package.json
@@ -26,9 +32,9 @@ impl VersionProvider for NodeVersionProvider {
 
     fn get_package_info(&self, file_path: &Path) -> Result<PackageInfo> {
         let content = std::fs::read_to_string(file_path)
-            .map_err(|e| anyhow!("读取文件失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_read_failed, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         let parsed: serde_json::Value = serde_json::from_str(&content)
-            .map_err(|e| anyhow!("package.json 解析失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_json_parse, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         Ok(PackageInfo {
             name: parsed
                 .get("name")
@@ -45,20 +51,28 @@ impl VersionProvider for NodeVersionProvider {
 
     fn update_version(&self, file_path: &Path, new_version: &str) -> Result<()> {
         let content = std::fs::read_to_string(file_path)
-            .map_err(|e| anyhow!("读取文件失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_read_failed, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         let mut parsed: serde_json::Value = serde_json::from_str(&content)
-            .map_err(|e| anyhow!("package.json 解析失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_json_parse, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         if !parsed.is_object() {
-            return Err(anyhow!("package.json 顶层必须是对象: {}", file_path.display()));
+            return Err(anyhow!(
+                "{}",
+                tr!(i18n::t().err_json_not_object, "path" => file_path.display().to_string())
+            ));
         }
         parsed["version"] = serde_json::Value::String(new_version.to_string());
         // 与原实现一致：JSON.stringify(parsed, null, 2)，无末尾换行
         std::fs::write(file_path, serde_json::to_string_pretty(&parsed)?)
-            .map_err(|e| anyhow!("写入文件失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_write_failed, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         Ok(())
     }
 
-    fn default_tag_format(&self, package_name: &str, version: &str, is_default_package: bool) -> String {
+    fn default_tag_format(
+        &self,
+        package_name: &str,
+        version: &str,
+        is_default_package: bool,
+    ) -> String {
         if is_default_package {
             format!("v{}", version)
         } else {
@@ -77,10 +91,10 @@ impl VersionProvider for RustVersionProvider {
 
     fn get_package_info(&self, file_path: &Path) -> Result<PackageInfo> {
         let content = std::fs::read_to_string(file_path)
-            .map_err(|e| anyhow!("读取文件失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_read_failed, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         let doc = content
             .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| anyhow!("Cargo.toml 解析失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_toml_parse, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
 
         let name = doc
             .get("package")
@@ -100,25 +114,30 @@ impl VersionProvider for RustVersionProvider {
 
     fn update_version(&self, file_path: &Path, new_version: &str) -> Result<()> {
         let content = std::fs::read_to_string(file_path)
-            .map_err(|e| anyhow!("读取文件失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_read_failed, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         let mut doc = content
             .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| anyhow!("Cargo.toml 解析失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_toml_parse, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
 
         let version = doc
             .get_mut("package")
-            .ok_or_else(|| anyhow!("Cargo.toml 中未找到 [package] 部分: {}", file_path.display()))?
+            .ok_or_else(|| anyhow!("{}", tr!(i18n::t().err_cargo_no_package, "path" => file_path.display().to_string())))?
             .get_mut("version")
-            .ok_or_else(|| anyhow!("Cargo.toml 中未找到 [package] version 字段: {}", file_path.display()))?;
+            .ok_or_else(|| anyhow!("{}", tr!(i18n::t().err_cargo_no_version_field, "path" => file_path.display().to_string())))?;
 
         *version = toml_edit::value(new_version);
 
         std::fs::write(file_path, doc.to_string())
-            .map_err(|e| anyhow!("写入文件失败 {}: {}", file_path.display(), e))?;
+            .map_err(|e| anyhow!("{}", tr!(i18n::t().err_write_failed, "path" => file_path.display().to_string(), "detail" => e.to_string())))?;
         Ok(())
     }
 
-    fn default_tag_format(&self, package_name: &str, version: &str, _is_default_package: bool) -> String {
+    fn default_tag_format(
+        &self,
+        package_name: &str,
+        version: &str,
+        _is_default_package: bool,
+    ) -> String {
         format!("{}@{}", package_name, version)
     }
 }
@@ -170,7 +189,8 @@ mod tests {
     use std::fs;
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("rbump-provider-{}-{}", tag, std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rbump-provider-{}-{}", tag, std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -179,11 +199,14 @@ mod tests {
     fn test_node_provider_roundtrip() {
         let dir = temp_dir("node");
         let path = dir.join("package.json");
-        fs::write(&path, r#"{
+        fs::write(
+            &path,
+            r#"{
   "name": "demo",
   "version": "1.0.0",
   "scripts": { "build": "tsc" }
-}"#)
+}"#,
+        )
         .unwrap();
 
         let provider = NodeVersionProvider;
@@ -223,19 +246,40 @@ mod tests {
     #[test]
     fn test_project_type_for_path() {
         assert_eq!(project_type_for_path("Cargo.toml"), ProjectType::Rust);
-        assert_eq!(project_type_for_path("packages/a/Cargo.toml"), ProjectType::Rust);
+        assert_eq!(
+            project_type_for_path("packages/a/Cargo.toml"),
+            ProjectType::Rust
+        );
         assert_eq!(project_type_for_path("./Cargo.toml"), ProjectType::Rust);
         assert_eq!(project_type_for_path("package.json"), ProjectType::Node);
-        assert_eq!(project_type_for_path("packages/a/package.json"), ProjectType::Node);
+        assert_eq!(
+            project_type_for_path("packages/a/package.json"),
+            ProjectType::Node
+        );
     }
 
     #[test]
     fn test_tag_name_for() {
-        assert_eq!(tag_name_for(ProjectType::Node, "demo", "1.0.0", true, "v"), "v1.0.0");
-        assert_eq!(tag_name_for(ProjectType::Node, "cli", "1.0.0", false, "v"), "cli@1.0.0");
-        assert_eq!(tag_name_for(ProjectType::Rust, "demo", "1.0.0", true, "v"), "demo@1.0.0");
-        assert_eq!(tag_name_for(ProjectType::Rust, "demo", "1.0.0", false, "v"), "demo@1.0.0");
-        assert_eq!(tag_name_for(ProjectType::Rust, "demo", "1.0.0", true, "release-"), "release-1.0.0");
+        assert_eq!(
+            tag_name_for(ProjectType::Node, "demo", "1.0.0", true, "v"),
+            "v1.0.0"
+        );
+        assert_eq!(
+            tag_name_for(ProjectType::Node, "cli", "1.0.0", false, "v"),
+            "cli@1.0.0"
+        );
+        assert_eq!(
+            tag_name_for(ProjectType::Rust, "demo", "1.0.0", true, "v"),
+            "demo@1.0.0"
+        );
+        assert_eq!(
+            tag_name_for(ProjectType::Rust, "demo", "1.0.0", false, "v"),
+            "demo@1.0.0"
+        );
+        assert_eq!(
+            tag_name_for(ProjectType::Rust, "demo", "1.0.0", true, "release-"),
+            "release-1.0.0"
+        );
     }
 
     #[test]
@@ -244,6 +288,9 @@ mod tests {
         assert_eq!(node.default_tag_format("cli", "1.0.0", true), "v1.0.0");
         assert_eq!(node.default_tag_format("cli", "1.0.0", false), "cli@1.0.0");
         let rust = RustVersionProvider;
-        assert_eq!(rust.default_tag_format("qsltd-bin", "0.1.0", true), "qsltd-bin@0.1.0");
+        assert_eq!(
+            rust.default_tag_format("qsltd-bin", "0.1.0", true),
+            "qsltd-bin@0.1.0"
+        );
     }
 }

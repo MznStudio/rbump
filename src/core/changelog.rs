@@ -7,6 +7,7 @@ use chrono::Local;
 use regex::Regex;
 
 use crate::core::git::Commit;
+use crate::i18n::{self, tr};
 use crate::types::ReleaseType;
 
 static RE_COMMIT_TYPE: LazyLock<Regex> =
@@ -43,7 +44,9 @@ pub struct ChangelogCommit {
 pub type CommitUrlFn<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// 分组排序顺序（对齐 TYPE_ORDER）
-const TYPE_ORDER: &[&str] = &["🚀", "🩹", "🔥", "♻️", "📝", "💄", "🔧", "📦", "👷", "✅", "⏪", "💥"];
+const TYPE_ORDER: &[&str] = &[
+    "🚀", "🩹", "🔥", "♻️", "📝", "💄", "🔧", "📦", "👷", "✅", "⏪", "💥",
+];
 
 type CommitGroup = (String, Vec<ChangelogCommit>);
 
@@ -142,40 +145,46 @@ impl ChangelogManager {
         }
     }
 
+    /// commit 类型短标签（本地化，写入 changelog 条目行）
     pub fn get_type_chinese(&self, commit_type: &str) -> String {
+        let m = i18n::t();
         match commit_type {
-            "feat" => "新增".to_string(),
-            "fix" => "修复".to_string(),
-            "perf" => "优化".to_string(),
-            "refactor" => "重构".to_string(),
-            "docs" => "文档".to_string(),
-            "style" => "格式".to_string(),
-            "chore" => "工具".to_string(),
-            "build" => "构建".to_string(),
-            "ci" => "CI".to_string(),
-            "test" => "测试".to_string(),
-            "revert" => "回退".to_string(),
-            "breaking" => "破坏".to_string(),
-            other => other.to_string(),
+            "feat" => m.type_feat_label,
+            "fix" => m.type_fix_label,
+            "perf" => m.type_perf_label,
+            "refactor" => m.type_refactor_label,
+            "docs" => m.type_docs_label,
+            "style" => m.type_style_label,
+            "chore" => m.type_chore_label,
+            "build" => m.type_build_label,
+            "ci" => m.type_ci_label,
+            "test" => m.type_test_label,
+            "revert" => m.type_revert_label,
+            "breaking" => m.type_breaking_label,
+            other => other,
         }
+        .to_string()
     }
 
+    /// commit 类型分组标题（本地化，写入 changelog ### 标题）
     pub fn get_type_title(&self, commit_type: &str) -> String {
+        let m = i18n::t();
         match commit_type {
-            "feat" => "新增功能".to_string(),
-            "fix" => "修复 Bug".to_string(),
-            "perf" => "性能优化".to_string(),
-            "refactor" => "代码重构".to_string(),
-            "docs" => "文档更新".to_string(),
-            "style" => "代码格式".to_string(),
-            "chore" => "工具变更".to_string(),
-            "build" => "构建系统".to_string(),
-            "ci" => "CI/CD".to_string(),
-            "test" => "测试用例".to_string(),
-            "revert" => "回退变更".to_string(),
-            "breaking" => "破坏性变更".to_string(),
-            _ => "其他".to_string(),
+            "feat" => m.type_feat_title,
+            "fix" => m.type_fix_title,
+            "perf" => m.type_perf_title,
+            "refactor" => m.type_refactor_title,
+            "docs" => m.type_docs_title,
+            "style" => m.type_style_title,
+            "chore" => m.type_chore_title,
+            "build" => m.type_build_title,
+            "ci" => m.type_ci_title,
+            "test" => m.type_test_title,
+            "revert" => m.type_revert_title,
+            "breaking" => m.type_breaking_title,
+            _ => m.type_other_title,
         }
+        .to_string()
     }
 
     /// 按文件首级目录推断 scope（对齐 inferScopeFromFiles）
@@ -225,8 +234,12 @@ impl ChangelogManager {
         let changelog_path = self.root_dir.join("CHANGELOG.md");
 
         let content = if changelog_path.is_file() {
-            fs::read_to_string(&changelog_path)
-                .map_err(|e| anyhow!("读取 CHANGELOG 失败: {}", e))?
+            fs::read_to_string(&changelog_path).map_err(|e| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_changelog_read, "detail" => e.to_string())
+                )
+            })?
         } else {
             String::new()
         };
@@ -307,17 +320,28 @@ impl ChangelogManager {
         }
 
         let entry = match format {
-            ChangelogFormat::KeepAChangelog => format!("\n## [{}] - {}{}\n", new_version, date, new_content),
-            ChangelogFormat::Conventional => format!("\n## {} ({}){}\n", version_title, date, new_content),
-            ChangelogFormat::Unknown => format!("\n# Changelog\n\n## [{}] - {}{}\n", new_version, date, new_content),
+            ChangelogFormat::KeepAChangelog => {
+                format!("\n## [{}] - {}{}\n", new_version, date, new_content)
+            }
+            ChangelogFormat::Conventional => {
+                format!("\n## {} ({}){}\n", version_title, date, new_content)
+            }
+            ChangelogFormat::Unknown => format!(
+                "\n# Changelog\n\n## [{}] - {}{}\n",
+                new_version, date, new_content
+            ),
         };
 
         // entry 自带前导换行用于与后文分隔；插入时必须去掉，否则每次更新都会在
         // 首个标题前多留一个空行，多次累积后文件顶部出现一排空白。
         let entry = entry.trim_start_matches('\n');
         if content.is_empty() {
-            fs::write(&changelog_path, entry)
-                .map_err(|e| anyhow!("写入 CHANGELOG 失败: {}", e))?;
+            fs::write(&changelog_path, entry).map_err(|e| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_changelog_write, "detail" => e.to_string())
+                )
+            })?;
         } else {
             let mut content = content;
             // 插入位置：新版本条目属于二级标题（## x.y.z），应插在第一个二级版本条目前，
@@ -338,10 +362,17 @@ impl ChangelogManager {
             } else {
                 content.push_str(&format!("\n{}", entry.trim_end_matches('\n')));
             }
-            fs::write(&changelog_path, content).map_err(|e| anyhow!("写入 CHANGELOG 失败: {}", e))?;
+            fs::write(&changelog_path, content).map_err(|e| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_changelog_write, "detail" => e.to_string())
+                )
+            })?;
         }
 
-        crate::utils::logger::success(&format!("CHANGELOG 已更新: {}", changelog_path.display()));
+        crate::utils::logger::success(
+            &tr!(i18n::t().success_changelog_updated, "path" => changelog_path.display().to_string()),
+        );
         Ok(())
     }
 }
@@ -361,34 +392,61 @@ mod tests {
             m.detect_changelog_format("## [1.0.0] - 2026-01-01\n\n### Added"),
             ChangelogFormat::KeepAChangelog
         );
-        assert_eq!(m.detect_changelog_format("# Changelog\n\n## 1.0.0"), ChangelogFormat::Conventional);
+        assert_eq!(
+            m.detect_changelog_format("# Changelog\n\n## 1.0.0"),
+            ChangelogFormat::Conventional
+        );
         assert_eq!(m.detect_changelog_format(""), ChangelogFormat::Unknown);
     }
 
     #[test]
     fn test_parse_commit_message() {
         let m = manager();
-        assert_eq!(m.parse_commit_message("feat(cli): add flag"), ("feat".into(), "cli".into()));
-        assert_eq!(m.parse_commit_message("fix: bug"), ("fix".into(), String::new()));
+        assert_eq!(
+            m.parse_commit_message("feat(cli): add flag"),
+            ("feat".into(), "cli".into())
+        );
+        assert_eq!(
+            m.parse_commit_message("fix: bug"),
+            ("fix".into(), String::new())
+        );
     }
 
     #[test]
     fn test_infer_release_type() {
         let msgs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // 感叹号破坏性约定（subject-only，不读 body）
-        assert_eq!(infer_release_type(&msgs(&["feat!: drop old api"])), Some(ReleaseType::Major));
-        assert_eq!(infer_release_type(&msgs(&["fix(parser)!: rewrite"])), Some(ReleaseType::Major));
-        assert_eq!(infer_release_type(&msgs(&["BREAKING CHANGE: drop old api"])), Some(ReleaseType::Major));
+        assert_eq!(
+            infer_release_type(&msgs(&["feat!: drop old api"])),
+            Some(ReleaseType::Major)
+        );
+        assert_eq!(
+            infer_release_type(&msgs(&["fix(parser)!: rewrite"])),
+            Some(ReleaseType::Major)
+        );
+        assert_eq!(
+            infer_release_type(&msgs(&["BREAKING CHANGE: drop old api"])),
+            Some(ReleaseType::Major)
+        );
         // 类型映射
-        assert_eq!(infer_release_type(&msgs(&["feat(cli): add flag"])), Some(ReleaseType::Minor));
-        assert_eq!(infer_release_type(&msgs(&["fix: bug", "perf: faster"])), Some(ReleaseType::Patch));
+        assert_eq!(
+            infer_release_type(&msgs(&["feat(cli): add flag"])),
+            Some(ReleaseType::Minor)
+        );
+        assert_eq!(
+            infer_release_type(&msgs(&["fix: bug", "perf: faster"])),
+            Some(ReleaseType::Patch)
+        );
         // 混合取最高
         assert_eq!(
             infer_release_type(&msgs(&["fix: a", "feat: b", "chore: c"])),
             Some(ReleaseType::Minor)
         );
         // 无可发布 commit
-        assert_eq!(infer_release_type(&msgs(&["docs: readme", "chore: tidy", "random message"])), None);
+        assert_eq!(
+            infer_release_type(&msgs(&["docs: readme", "chore: tidy", "random message"])),
+            None
+        );
         assert_eq!(infer_release_type(&[]), None);
     }
 
@@ -404,7 +462,10 @@ mod tests {
     #[test]
     fn test_infer_scope() {
         let m = manager();
-        assert_eq!(m.infer_scope_from_files(&["src/a.ts".into(), "src/b.ts".into()]), "core");
+        assert_eq!(
+            m.infer_scope_from_files(&["src/a.ts".into(), "src/b.ts".into()]),
+            "core"
+        );
         assert_eq!(m.infer_scope_from_files(&["tests/x.rs".into()]), "tests");
         assert_eq!(m.infer_scope_from_files(&[]), "");
     }
@@ -412,7 +473,8 @@ mod tests {
     /// 顶部空行不可累积：连续更新多次后，文件以主标题开头，最新版本为第一个版本条目。
     #[test]
     fn test_no_leading_blank_lines_after_repeated_updates() {
-        let dir = std::env::temp_dir().join(format!("rbump-changelog-blank-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rbump-changelog-blank-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let m = ChangelogManager::new(&dir);
         let commits = vec![Commit {
@@ -436,14 +498,18 @@ mod tests {
         );
         let latest = content.find("## [0.1.3]").expect("最新版本条目应存在");
         let previous = content.find("## [0.1.2]").expect("上一版本条目应存在");
-        assert!(latest < previous, "版本条目必须倒序：最新版本在上一版本之前");
+        assert!(
+            latest < previous,
+            "版本条目必须倒序：最新版本在上一版本之前"
+        );
         fs::remove_dir_all(&dir).ok();
     }
 
     /// 文件含主标题时，新版本条目应插在主标题之后、旧版本之前（P2-1）。
     #[test]
     fn test_insert_below_main_heading() {
-        let dir = std::env::temp_dir().join(format!("rbump-changelog-heading-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rbump-changelog-heading-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("CHANGELOG.md"),

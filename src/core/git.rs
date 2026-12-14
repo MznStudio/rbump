@@ -3,6 +3,8 @@ use std::process::Command;
 
 use anyhow::{anyhow, Result};
 
+use crate::i18n::{self, tr};
+
 /// 单条提交信息
 #[derive(Debug, Clone)]
 pub struct Commit {
@@ -22,7 +24,12 @@ fn run_git(root_dir: &Path, args: &[&str]) -> Result<(i32, String)> {
         .args(args)
         .current_dir(root_dir)
         .output()
-        .map_err(|e| anyhow!("无法启动 git（请确认已安装并在 PATH 中）: {}", e))?;
+        .map_err(|e| {
+            anyhow!(
+                "{}",
+                tr!(i18n::t().err_git_spawn, "detail" => e.to_string())
+            )
+        })?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     Ok((output.status.code().unwrap_or(-1), stdout))
 }
@@ -75,7 +82,11 @@ impl GitManager {
         }
 
         if let Ok((_, out)) = run_git(&self.root_dir, &["remote"]) {
-            let remotes: Vec<&str> = out.lines().map(str::trim).filter(|s| !s.is_empty()).collect();
+            let remotes: Vec<&str> = out
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
             if let Some(origin) = remotes.iter().find(|r| **r == "origin") {
                 return Some(origin.to_string());
             }
@@ -132,7 +143,11 @@ impl GitManager {
         }
     }
 
-    pub fn get_commit_relative_path(&mut self, hash: &str, custom_commit_path: Option<&str>) -> Option<String> {
+    pub fn get_commit_relative_path(
+        &mut self,
+        hash: &str,
+        custom_commit_path: Option<&str>,
+    ) -> Option<String> {
         self.get_repo_url()?;
         let commit_path = custom_commit_path
             .map(|s| s.to_string())
@@ -180,13 +195,22 @@ impl GitManager {
                 .map(|f| f.to_string())
                 .filter(|f| !f.is_empty() && !f.starts_with("COMMIT_START"))
                 .collect();
-            commits.push(Commit { hash, message, files });
+            commits.push(Commit {
+                hash,
+                message,
+                files,
+            });
         }
         commits
     }
 
     /// 版本 tag 是否已存在（按 `v{ver}` / `name@ver` 规则推断，兼容旧调用）
-    pub fn check_version_exists(&self, version: &str, tag_prefix: &str, package_name: Option<&str>) -> bool {
+    pub fn check_version_exists(
+        &self,
+        version: &str,
+        tag_prefix: &str,
+        package_name: Option<&str>,
+    ) -> bool {
         let tag = match package_name {
             Some(name) => format!("{}@{}", name, version),
             None => format!("{}{}", tag_prefix, version),
@@ -196,7 +220,10 @@ impl GitManager {
 
     /// 指定 tag 名是否已存在（冲突检测统一走实际 tag 名，避免检测与创建规则不一致）
     pub fn tag_exists(&self, tag: &str) -> bool {
-        matches!(run_git(&self.root_dir, &["rev-parse", "--verify", tag]), Ok((0, _)))
+        matches!(
+            run_git(&self.root_dir, &["rev-parse", "--verify", tag]),
+            Ok((0, _))
+        )
     }
 
     pub fn add_files(&self, files: &[&str]) -> Result<()> {
@@ -204,7 +231,7 @@ impl GitManager {
         args.extend_from_slice(files);
         let (status, _) = run_git(&self.root_dir, &args)?;
         if status != 0 {
-            return Err(anyhow!("git add 失败"));
+            return Err(anyhow!("{}", i18n::t().err_git_add));
         }
         Ok(())
     }
@@ -218,9 +245,12 @@ impl GitManager {
                 crate::utils::logger::debug("git commit: nothing to commit, skipped");
                 return Ok(());
             }
-            return Err(anyhow!("git commit 失败: {}", msg));
+            return Err(anyhow!(
+                "{}",
+                tr!(i18n::t().err_git_commit, "detail" => msg)
+            ));
         }
-        crate::utils::logger::debug(&format!("git commit: {}", message));
+        crate::utils::logger::debug(&tr!(i18n::t().debug_git_commit, "msg" => message));
         Ok(())
     }
 
@@ -229,22 +259,44 @@ impl GitManager {
             .args(["commit", "-m", message])
             .current_dir(&self.root_dir)
             .output()
-            .map_err(|e| anyhow!("无法启动 git: {}", e))?;
+            .map_err(|e| {
+                anyhow!(
+                    "{}",
+                    tr!(i18n::t().err_git_spawn_short, "detail" => e.to_string())
+                )
+            })?;
         Ok((
             output.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&output.stderr).to_string(),
         ))
     }
 
-    pub fn create_tag(&self, version: &str, tag_prefix: &str, tag_name: Option<&str>) -> Result<()> {
+    pub fn create_tag(
+        &self,
+        version: &str,
+        tag_prefix: &str,
+        tag_name: Option<&str>,
+    ) -> Result<()> {
         let final_tag = tag_name
             .map(|s| s.to_string())
             .unwrap_or_else(|| format!("{}{}", tag_prefix, version));
-        let (status, _) = run_git(&self.root_dir, &["tag", "-a", &final_tag, "-m", &format!("Release {}", final_tag)])?;
+        let (status, _) = run_git(
+            &self.root_dir,
+            &[
+                "tag",
+                "-a",
+                &final_tag,
+                "-m",
+                &format!("Release {}", final_tag),
+            ],
+        )?;
         if status != 0 {
-            return Err(anyhow!("创建 tag {} 失败", final_tag));
+            return Err(anyhow!(
+                "{}",
+                tr!(i18n::t().err_tag_create, "tag" => final_tag)
+            ));
         }
-        crate::utils::logger::success(&format!("已创建 tag: {}", final_tag));
+        crate::utils::logger::success(&tr!(i18n::t().success_tag_created, "tag" => final_tag));
         Ok(())
     }
 
@@ -265,12 +317,12 @@ impl GitManager {
         let arg_refs: Vec<&str> = push_args.iter().map(|s| s.as_str()).collect();
         let (status, _) = run_git(&self.root_dir, &arg_refs)?;
         if status != 0 {
-            return Err(anyhow!("git push 失败"));
+            return Err(anyhow!("{}", i18n::t().err_git_push));
         }
 
         crate::utils::logger::debug("git push");
         if include_tags {
-            crate::utils::logger::success("已推送 tags");
+            crate::utils::logger::success(i18n::t().success_tags_pushed);
         }
         Ok(())
     }
@@ -286,7 +338,10 @@ impl GitManager {
         tag_name: Option<&str>,
     ) -> Result<()> {
         // 关闭 autocrlf，避免 Windows 行尾干扰
-        let _ = run_git(&self.root_dir, &["config", "--local", "core.autocrlf", "false"]);
+        let _ = run_git(
+            &self.root_dir,
+            &["config", "--local", "core.autocrlf", "false"],
+        );
 
         // 注意：必须用 -A（--all）而非 -u，否则新增的未跟踪文件（如本次生成的
         // CHANGELOG.md）不会被暂存进提交。-A 仍会尊重 .gitignore。
@@ -301,7 +356,9 @@ impl GitManager {
 
         if push {
             if let Err(e) = self.push(create_tag) {
-                crate::utils::logger::warn(&format!("git push 失败: {}", e));
+                crate::utils::logger::warn(
+                    &tr!(i18n::t().warn_git_push_failed, "detail" => e.to_string()),
+                );
             }
         }
         Ok(())

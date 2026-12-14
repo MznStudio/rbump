@@ -9,6 +9,7 @@
 ## 目录
 
 - [功能特性](#功能特性)
+- [多语言](#多语言)
 - [安装](#安装)
 - [快速开始](#快速开始)
 - [命令行参考](#命令行参考)
@@ -33,6 +34,38 @@
 - **CHANGELOG 生成**：解析 conventional commits、emoji 分组，自动识别 keepachangelog / conventional 两种已有格式并追加，commit 链接自动适配 GitHub / GitLab / Bitbucket / Gitee / Coding
 - **Dry-run**：完整预览每个包的版本变化、tag、CHANGELOG 和 Git/发布开关，不落盘
 - **终端友好**：TTY 下彩色输出与表格预览，CI / 重定向时自动降级为纯文本，`NO_COLOR` 可强制关闭颜色
+- **多语言**：中文 / 英文双语，CLI 参数、`--help`、日志、错误提示与 CHANGELOG 分组标题均随语言切换
+
+---
+
+## 🌐 多语言
+
+rbump 支持 **中文（zh）** 与 **英文（en）** 两种输出语言。语言按以下优先级确定（高 → 低）：
+
+| 优先级 | 方式 | 示例 |
+|---|---|---|
+| 1 | CLI 参数 `--lang` / `-L` | `rbump --lang en patch`、`rbump -L zh patch`（也支持 `--lang=en`） |
+| 2 | 环境变量 `RBUMP_LANG` | `RBUMP_LANG=zh rbump patch` |
+| 3 | 系统 locale（`LC_ALL` / `LC_MESSAGES` / `LANG`） | locale 含 `zh` 用中文，其余（en / ja / fr / de …）用英文；`C` / `POSIX` 视为未指定并跳过 |
+| 4 | 默认 | 无以上设置时为**英文** |
+
+说明：
+
+- 语言规则是「**非中文即英文**」：只要检测到中文（locale 含 `zh`）就用中文，其他任何环境都用英文。想用中文但 locale 非中文时，显式传 `--lang zh` 或设 `RBUMP_LANG=zh`。
+- `--lang` 只影响输出文案，**不改变版本号、tag、commit message 等业务内容**。
+- 作为库调用（`VersionManager` 等）时默认中文、不读取环境变量，语言由 CLI 入口统一决定，避免影响上游程序。
+- 语言会同步作用于 `--help` 示例、预览表格、日志、错误提示，以及 **CHANGELOG 的分组标题**（如 `新增功能` ↔ `Features`）。已写入 CHANGELOG 的历史内容不会被改写。
+
+```bash
+# 中文输出并查看帮助
+rbump --lang zh --help
+
+# 用环境变量临时切中文
+RBUMP_LANG=zh rbump patch
+
+# 按系统 locale 自动选择（中文 locale 输出中文，其余一律英文）
+rbump patch
+```
 
 ---
 
@@ -170,6 +203,7 @@ rbump [PACKAGE|PATH] [TYPE] [选项]
 | `-P, --publish` | 更新后执行发布命令 |
 | `-c, --show-config` | 打印当前生效的配置并退出 |
 | `-r, --rust` | Rust 项目模式，操作 `Cargo.toml` |
+| `-L, --lang <LANG>` | 输出语言：`zh`（中文）/ `en`（英文），详见[多语言](#多语言) |
 | `-h, --help` | 显示帮助 |
 | `--version` | 显示版本号 |
 
