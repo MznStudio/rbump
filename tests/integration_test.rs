@@ -556,3 +556,57 @@ fn test_batch_commit_tag_name_for_rust_and_custom_prefix() {
     assert!(!tags.lines().any(|t| t.contains('@')), "自定义前缀下不应出现 name@ver: {}", tags);
     fs::remove_dir_all(&dir).ok();
 }
+
+/// Git commit 失败必须反映到 UpdateResult.error / success，
+/// 不能出现「版本文件已改、提交失败，但仍报更新成功」。
+#[test]
+fn test_git_commit_failure_returns_error() {
+    let dir = temp_project("git-commit-failure");
+    git_init(&dir);
+    fs::create_dir_all(dir.join("packages/cli")).unwrap();
+    fs::write(
+        dir.join("packages/cli/package.json"),
+        r#"{ "name": "@mono/cli", "version": "1.0.0" }"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join(".rbump.config.toml"),
+        "[packagePaths]\ncli = \"packages/cli/package.json\"\n",
+    )
+    .unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-m", "chore: init"]);
+
+    // 用失败钩子稳定触发 commit 失败，不依赖全局 git 身份配置。
+    let hook = dir.join(".git/hooks/pre-commit");
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let mut manager = VersionManager::new(load_config(&dir).unwrap(), &dir).unwrap();
+    let options = UpdateOptions {
+        dry_run: false,
+        auto_commit: Some(true),
+        push: Some(false),
+        tag: Some(true),
+        changelog: Some(false),
+        ..Default::default()
+    };
+    let result = manager.update_version("cli", ReleaseType::Patch, &options);
+
+    assert!(!result.success, "commit 失败时不应报成功");
+    assert!(
+        result.error.as_deref().unwrap_or_default().contains("Git commit 失败"),
+        "error 应说明 commit 失败, 实际: {:?}",
+        result.error
+    );
+    let tags = String::from_utf8_lossy(
+        &Command::new("git").arg("tag").current_dir(&dir).output().unwrap().stdout,
+    )
+    .to_string();
+    assert!(tags.trim().is_empty(), "commit 失败后不应继续打 tag: {}", tags);
+    fs::remove_dir_all(&dir).ok();
+}

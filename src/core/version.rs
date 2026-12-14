@@ -306,21 +306,30 @@ impl VersionManager {
                     Some(&tag_name),
                 ) {
                     logger::warn(&format!("Git 操作失败: {}", e));
+                    result.error = Some(format!("Git 操作失败: {}", e));
                 }
             } else {
-                if let Err(e) = self.git_manager.add_files(&["-A"]).and_then(|_| self.git_manager.commit(&commit_message)) {
-                    logger::warn(&format!("Git 操作失败: {}", e));
-                    result.success = true;
-                    return result;
-                }
+                // commit 失败属于关键步骤失败：必须写入 error，让调用方得到非零退出码。
+                // 此时版本文件已经落盘，但不应再继续打 tag / push。
+                match self
+                    .git_manager
+                    .add_files(&["-A"])
+                    .and_then(|_| self.git_manager.commit(&commit_message))
+                {
+                    Ok(()) => {
+                        if let Err(e) = self.git_manager.create_tag(&new_version, &tag_prefix, Some(&tag_name)) {
+                            logger::warn(&format!("创建 tag {} 失败: {}", tag_name, e));
+                        }
 
-                if let Err(e) = self.git_manager.create_tag(&new_version, &tag_prefix, Some(&tag_name)) {
-                    logger::warn(&format!("创建 tag {} 失败: {}", tag_name, e));
-                }
-
-                if options.push.unwrap_or_else(|| self.config.git.push()) {
-                    if let Err(e) = self.git_manager.push(true) {
-                        logger::warn(&format!("Git push 失败: {}", e));
+                        if options.push.unwrap_or_else(|| self.config.git.push()) {
+                            if let Err(e) = self.git_manager.push(true) {
+                                logger::warn(&format!("Git push 失败: {}", e));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        logger::warn(&format!("Git 操作失败: {}", e));
+                        result.error = Some(format!("Git commit 失败: {}", e));
                     }
                 }
             }
