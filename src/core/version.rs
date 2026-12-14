@@ -97,7 +97,9 @@ impl VersionManager {
             .unwrap_or_else(|| resolved_pkg_path.clone());
         let resolved_root_dir = crate::utils::path::clean_path(&self.root_dir);
         let is_node_root = pkg_path.ends_with("package.json") && resolved_pkg_dir == resolved_root_dir;
-        let is_rust_root = pkg_path.contains("Cargo.toml");
+        // 与 Node 主包判定保持一致：只有位于仓库根目录的 Cargo.toml 才算默认包，
+        // 否则 workspace 子包（crates/*/Cargo.toml）会被误判为默认包并错误触发生成 CHANGELOG。
+        let is_rust_root = pkg_path.ends_with("Cargo.toml") && resolved_pkg_dir == resolved_root_dir;
 
         let is_single_package_mode = self.config.package_paths.len() == 1;
         let is_path_mode_root = is_single_package_mode && is_node_root;

@@ -659,3 +659,56 @@ fn test_rust_mode_honors_config_and_show_config() {
     );
     fs::remove_dir_all(&dir).ok();
 }
+
+/// Rust workspace 子包不应被误判为默认包（P2-2）。
+/// 只有根 Cargo.toml 是默认包；子包不应触发生成根 CHANGELOG。
+#[test]
+fn test_rust_workspace_subpackage_is_not_default() {
+    let dir = temp_project("rust-workspace-default");
+    fs::create_dir_all(dir.join("crates/foo")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"ws-root\"\nversion = \"1.0.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("crates/foo/Cargo.toml"),
+        "[package]\nname = \"foo\"\nversion = \"0.2.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+
+    let mut config = Config::base();
+    config.package_paths.clear();
+    config
+        .package_paths
+        .insert("default".to_string(), "Cargo.toml".to_string());
+    config
+        .package_paths
+        .insert("foo".to_string(), "crates/foo/Cargo.toml".to_string());
+    let mut manager = VersionManager::new(config, &dir).unwrap();
+
+    let options = UpdateOptions {
+        changelog: Some(true),
+        tag_prefix: Some("v".to_string()),
+        ..Default::default()
+    };
+    let preview = manager
+        .preview_update("all", ReleaseType::Patch, &options)
+        .unwrap();
+
+    let root = preview.packages.iter().find(|p| p.name == "ws-root").unwrap();
+    assert!(root.is_default_package, "根 Cargo.toml 应为默认包");
+    assert!(root.changelog_enabled, "默认包应启用 CHANGELOG");
+
+    let sub = preview.packages.iter().find(|p| p.name == "foo").unwrap();
+    assert!(
+        !sub.is_default_package,
+        "Rust workspace 子包不应被误判为默认包"
+    );
+    assert!(
+        !sub.changelog_enabled,
+        "子包不应触发生成根 CHANGELOG"
+    );
+
+    fs::remove_dir_all(&dir).ok();
+}
