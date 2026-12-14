@@ -45,7 +45,7 @@ rbump 支持 **中文（zh）** 与 **英文（en）** 两种输出语言。语�
 | 优先级 | 方式 | 示例 |
 |---|---|---|
 | 1 | 配置文件顶层 `language`（最高） | `.rbump.config.toml` 里写 `language = "zh"`，覆盖下面所有方式（含 `--help`） |
-| 2 | CLI 参数 `--lang` / `-L` | `rbump --lang en patch`、`rbump -L zh patch`（也支持 `--lang=en`） |
+| 2 | CLI 参数 `--lang` / `-L` / `-l` | `rbump --lang en patch`、`rbump -l zh patch`（也支持 `--lang=en`） |
 | 3 | 环境变量 `RBUMP_LANG` | `RBUMP_LANG=zh rbump patch` |
 | 4 | 自动检测：locale 变量 + 系统区域 | POSIX 变量（`LC_ALL` / `LC_MESSAGES` / `LANG`）与系统区域语言**任一含 `zh` 即中文**，否则英文 |
 | 5 | 默认 | 无以上信号时为**英文** |
@@ -211,7 +211,7 @@ rbump [PACKAGE|PATH] [TYPE] [选项]
 | `-P, --publish` | 更新后执行发布命令 |
 | `-c, --show-config` | 打印当前生效的配置并退出 |
 | `-r, --rust` | Rust 项目模式，操作 `Cargo.toml` |
-| `-L, --lang <LANG>` | 输出语言：`zh`（中文）/ `en`（英文），详见[多语言](#多语言) |
+| `-l, -L, --lang <LANG>` | 输出语言：`zh`（中文）/ `en`（英文），详见[多语言](#多语言) |
 | `-h, --help` | 显示帮助 |
 | `--version` | 显示版本号 |
 

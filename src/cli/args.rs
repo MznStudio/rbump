@@ -126,10 +126,13 @@ pub fn localized_command() -> Command {
     ] {
         cmd = cmd.mut_arg(id, |a| a.help(help).long_help(None));
     }
+    // `--lang` 同时支持 -L（原）与 -l（小写）：derive 属性不支持别名，
+    // 用 visible_short_alias 让两个短参数都生效且都显示在 help 中。
+    cmd = cmd.mut_arg("lang", |a| a.visible_short_alias('l'));
     cmd
 }
 
-/// 从原始命令行中预扫描 `--lang` / `-L`，以便在解析（及生成 help）之前确定语言。
+/// 从原始命令行中预扫描 `--lang` / `-L` / `-l`，以便在解析（及生成 help）之前确定语言。
 fn pre_scan_lang() -> Option<Lang> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -139,7 +142,7 @@ fn pre_scan_lang() -> Option<Lang> {
             if let Some(l) = Lang::parse(v) {
                 return Some(l);
             }
-        } else if arg == "--lang" || arg == "-L" {
+        } else if arg == "--lang" || arg == "-L" || arg == "-l" {
             if let Some(v) = args.get(i + 1) {
                 if let Some(l) = Lang::parse(v) {
                     return Some(l);
@@ -172,5 +175,23 @@ mod tests {
     fn test_localized_command_has_lang_arg() {
         let cmd = localized_command();
         assert!(cmd.get_arguments().any(|a| a.get_id() == "lang"));
+    }
+
+    #[test]
+    fn test_lang_short_aliases_both_parse() {
+        // -L（原）与 -l（小写别名）都应解析到同一个 lang 参数
+        for short in ["-L", "-l"] {
+            let matches = localized_command()
+                .try_get_matches_from(["rbump", short, "en", "patch"])
+                .unwrap_or_else(|e| panic!("{short} should parse: {e}"));
+            assert_eq!(matches.get_one::<String>("lang").unwrap(), "en");
+            assert_eq!(matches.get_one::<String>("package").unwrap(), "patch");
+        }
+        // help 中两个短参数都应可见
+        let cmd = localized_command();
+        let lang = cmd.get_arguments().find(|a| a.get_id() == "lang").unwrap();
+        assert!(lang
+            .get_visible_short_aliases()
+            .is_some_and(|v| v.contains(&'l')));
     }
 }
