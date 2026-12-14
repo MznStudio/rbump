@@ -52,7 +52,11 @@ rbump 支持 **中文（zh）** 与 **英文（en）** 两种输出语言。语�
 说明：
 
 - 语言规则是「**非中文即英文**」：只要检测到中文信号就用中文，否则英文。
-- **自动检测同时看系统区域语言**（Windows 上为系统首选语言，Unix 上为系统 locale）。这一点很关键：Windows 上 `LANG`/`LC_ALL` 常被 Git Bash 伪造成 `en_US`，无法反映真实语言，因此程序会额外读取系统区域（如 `zh-CN`）——中文 Windows 即使 locale 是英文也会自动显示中文。想强制切换用 `--lang` 或 `RBUMP_LANG`。
+- **自动检测同时看系统级语言信号**（三平台各有可靠来源）：
+  - Windows：`GetUserPreferredUILanguages`（系统首选语言）
+  - macOS：`CFLocaleCopyPreferredLanguages`（系统首选语言）
+  - Linux：`/etc/locale.conf`（systemd 系统配置，独立于 shell 环境变量，读 `LANG` / `LC_ALL` / `LC_MESSAGES` / `LANGUAGE`）
+  这一点很关键：Windows 上 `LANG`/`LC_ALL` 常被 Git Bash 伪造成 `en_US`，Linux 上 shell 环境变量也可能与系统配置不一致——程序因此额外读取系统级来源，中文系统即使 locale 显示英文也会自动显示中文。想强制切换用 `--lang` 或 `RBUMP_LANG`。
 - `C` / `POSIX` / 空值在 locale 变量里视为"未指定"并跳过，不会误判为中文。
 - `--lang` 只影响输出文案，**不改变版本号、tag、commit message 等业务内容**。
 - 作为库调用（`VersionManager` 等）时默认中文、不读取环境变量，语言由 CLI 入口统一决定，避免影响上游程序。

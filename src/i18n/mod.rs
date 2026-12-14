@@ -3,13 +3,14 @@
 //! CLI 语言优先级（高 → 低）：
 //! 1. `--lang <zh|en>` 命令行参数（CLI 入口解析参数后调用 `set_lang`）
 //! 2. `RBUMP_LANG` 环境变量
-//! 3. 自动检测：POSIX locale 变量（`LC_ALL` / `LC_MESSAGES` / `LANG`）与系统区域语言
-//!    （`sys-locale`，Windows 上为 GetUserPreferredUILanguages）**都算中文信号**，
+//! 3. 自动检测：POSIX locale 变量（`LC_ALL` / `LC_MESSAGES` / `LANG`）、系统区域语言
+//!    （`sys-locale`）与 Linux `/etc/locale.conf` **都算中文信号**，
 //!    任一含 `zh` → 中文，否则英文。`C` / `POSIX` / 空值视为未指定并跳过。
 //! 4. 无任何信号时回落英文
 //!
-//! 自动检测同时看系统区域，是因为 Windows 上 `LANG`/`LC_ALL` 常由 Git Bash 伪造为
-//! `en_US`，无法反映真实用户语言；系统区域（如 zh-CN）才是可靠信号。
+//! 自动检测同时看系统级来源，是因为 shell 的 `LANG`/`LC_ALL` 常不可靠
+//! （Windows 上被 Git Bash 伪造成 `en_US`，Linux 上可能与系统配置不一致）。
+//! 可靠来源：Windows/macOS 为系统首选语言，Linux 为 `/etc/locale.conf`。
 //! 库层 `lang()` 在未显式初始化时恒返回中文、不读环境变量，保持直接调用的向后兼容；
 //! 语言决策统一在 CLI 入口完成。
 
@@ -52,17 +53,70 @@ impl Lang {
 // 0 = 未初始化（库默认中文），1 = Zh，2 = En
 static LANG: AtomicU8 = AtomicU8::new(0);
 
+/// 解析 `/etc/locale.conf`（systemd KEY=VALUE 格式），抽出与语言相关的 locale 值。
+///
+/// 支持：`LANG` / `LC_ALL` / `LC_MESSAGES` / `LANGUAGE`；忽略注释与无关键；
+/// 值去掉成对引号；`LANGUAGE` 的冒号分隔多值逐个拆开。
+/// 纯函数、不碰文件系统，便于在所有平台测试。
+fn parse_locale_conf(content: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if !matches!(key, "LANG" | "LC_ALL" | "LC_MESSAGES" | "LANGUAGE") {
+            continue;
+        }
+        let value = value.trim();
+        // 去掉成对引号（"..." 或 '...'）
+        let value = value
+            .strip_prefix(['"', '\''])
+            .and_then(|v| v.strip_suffix(['"', '\'']))
+            .unwrap_or(value);
+        // LANGUAGE 可能是 "zh_CN:en_US" 这样的优先级列表
+        for part in value.split(':') {
+            let part = part.trim();
+            if !part.is_empty() {
+                out.push(part.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// 读取 Linux 系统级 locale 配置 `/etc/locale.conf` 中的语言值。
+/// 非 Linux 平台或文件不存在/不可读时返回空列表。
+fn linux_locale_conf_locales() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    {
+        match std::fs::read_to_string("/etc/locale.conf") {
+            Ok(content) => parse_locale_conf(&content),
+            Err(_) => Vec::new(),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
+}
+
 /// 按检测链解析语言：`override`（--lang）> RBUMP_LANG > 系统 locale + 系统区域 > 默认英文。
 ///
-/// 自动检测阶段：POSIX locale 变量与系统区域语言都算中文信号，任一含 `zh` 即中文，
-/// 否则英文。`C` / `POSIX` / 空值视为未指定并跳过。
+/// 自动检测阶段：POSIX locale 变量、系统区域语言、Linux `/etc/locale.conf` 都算中文信号，
+/// 任一含 `zh` 即中文，否则英文。`C` / `POSIX` / 空值视为未指定并跳过。
 ///
 /// 只在 CLI 入口调用；库层不读环境变量，保持确定性默认（中文），
 /// 从而不破坏直接调用 `VersionManager` / `ChangelogManager` 的上游行为。
 pub fn detect(override_lang: Option<Lang>) -> Lang {
-    // 系统区域语言（Windows 上为 GetUserPreferredUILanguages，Unix 上为环境变量/系统配置）。
-    // 收集为 Vec 以便传给可注入的 detect_with，保持测试确定性。
-    let system_locales: Vec<String> = sys_locale::get_locales().collect();
+    // 系统区域语言（Windows 上为 GetUserPreferredUILanguages，macOS 为系统首选语言，
+    // Linux 上为环境变量）。再合并 Linux 的 /etc/locale.conf（独立于 shell 环境变量）。
+    let mut system_locales: Vec<String> = sys_locale::get_locales().collect();
+    system_locales.extend(linux_locale_conf_locales());
     detect_with(
         override_lang,
         |key| std::env::var(key).ok(),
@@ -184,33 +238,38 @@ mod tests {
     fn test_detect_non_chinese_locale_is_english() {
         // 非中文 locale（ja/fr/de/en）一律英文
         assert_eq!(
-            detect_with_env(None, &[("LC_ALL", "ja_JP.UTF-8")], &[]),
+            detect_with_env(None, &[("LC_ALL", "ja_JP.UTF-8")], &[], &[]),
             Lang::En
         );
         assert_eq!(
-            detect_with_env(None, &[("LANG", "fr_FR.UTF-8")], &[]),
+            detect_with_env(None, &[("LANG", "fr_FR.UTF-8")], &[], &[]),
             Lang::En
         );
         assert_eq!(
-            detect_with_env(None, &[("LC_MESSAGES", "de_DE.UTF-8")], &[]),
+            detect_with_env(None, &[("LC_MESSAGES", "de_DE.UTF-8")], &[], &[]),
             Lang::En
         );
         assert_eq!(
-            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &[]),
+            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &[], &[]),
             Lang::En
         );
         // 含 zh 即中文
         assert_eq!(
-            detect_with_env(None, &[("LC_ALL", "zh_CN.UTF-8")], &[]),
+            detect_with_env(None, &[("LC_ALL", "zh_CN.UTF-8")], &[], &[]),
             Lang::Zh
         );
         // C / POSIX / 空值跳过，继续检查下一个变量
         assert_eq!(
-            detect_with_env(None, &[("LC_ALL", "C.UTF-8"), ("LANG", "zh_CN.UTF-8")], &[]),
+            detect_with_env(
+                None,
+                &[("LC_ALL", "C.UTF-8"), ("LANG", "zh_CN.UTF-8")],
+                &[],
+                &[]
+            ),
             Lang::Zh
         );
         // 无任何 locale → 英文
-        assert_eq!(detect_with_env(None, &[], &[]), Lang::En);
+        assert_eq!(detect_with_env(None, &[], &[], &[]), Lang::En);
     }
 
     #[test]
@@ -220,31 +279,38 @@ mod tests {
             detect_with_env(
                 None,
                 &[("LC_ALL", "C.UTF-8"), ("LANG", "en_US.UTF-8")],
-                &["zh-CN"]
+                &["zh-CN"],
+                &[]
             ),
             Lang::Zh
         );
         // 系统区域在首选列表靠后（如 en-US, zh-CN）也应识别为中文
         assert_eq!(
-            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &["en-US", "zh-CN"]),
+            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &["en-US", "zh-CN"], &[]),
             Lang::Zh
         );
         // 系统区域非中文 → 英文
         assert_eq!(
-            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &["en-US"]),
+            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &["en-US"], &[]),
             Lang::En
         );
         // 显式 --lang 覆盖一切信号
-        assert_eq!(detect_with_env(Some(Lang::En), &[], &["zh-CN"]), Lang::En);
+        assert_eq!(
+            detect_with_env(Some(Lang::En), &[], &["zh-CN"], &[]),
+            Lang::En
+        );
     }
 
-    /// 用给定的环境变量集合与系统区域列表驱动真实的 `detect_with`，避免污染进程环境。
+    /// 用给定的环境变量集合、系统区域列表驱动真实的 `detect_with`，避免污染进程环境。
+    /// `locale_conf_locales` 会先按真实行为合并进系统区域列表（与 `detect()` 一致）。
     fn detect_with_env(
         override_lang: Option<Lang>,
         env: &[(&str, &str)],
         system_locales: &[&str],
+        locale_conf_locales: &[String],
     ) -> Lang {
-        let owned: Vec<String> = system_locales.iter().map(|s| (*s).to_string()).collect();
+        let mut owned: Vec<String> = system_locales.iter().map(|s| (*s).to_string()).collect();
+        owned.extend(locale_conf_locales.iter().cloned());
         detect_with(
             override_lang,
             |key| {
@@ -254,6 +320,44 @@ mod tests {
             },
             &owned,
         )
+    }
+
+    #[test]
+    fn test_parse_locale_conf() {
+        let content = r#"
+# /etc/locale.conf
+LANG=en_US.UTF-8
+LC_TIME=zh_CN.UTF-8
+LANGUAGE="zh_CN:en_US:fr_FR"
+LC_MESSAGES='de_DE.UTF-8'
+SOME_OTHER_KEY=zh_CN
+"#;
+        let parsed = parse_locale_conf(content);
+        // 只保留语言相关键；LC_TIME 与无关键过滤掉；引号去掉；多值拆开
+        assert_eq!(
+            parsed,
+            vec!["en_US.UTF-8", "zh_CN", "en_US", "fr_FR", "de_DE.UTF-8"]
+        );
+    }
+
+    #[test]
+    fn test_detect_locale_conf_as_chinese_signal() {
+        // locale.conf 里的中文信号（如 LANG=zh_CN.UTF-8）应被 detect_with 识别，
+        // 即便 POSIX 变量与系统区域都是英文
+        let conf = ["LANG=zh_CN.UTF-8"];
+        let locales: Vec<String> = conf.iter().flat_map(|l| parse_locale_conf(l)).collect();
+        assert_eq!(
+            detect_with_env(None, &[("LANG", "en_US.UTF-8")], &["en-US"], &locales),
+            Lang::Zh
+        );
+        // LANGUAGE 多值列表里含 zh 也应命中
+        let conf2 = ["LANGUAGE=en_US:zh_CN:fr_FR"];
+        let locales2: Vec<String> = conf2.iter().flat_map(|l| parse_locale_conf(l)).collect();
+        assert_eq!(detect_with_env(None, &[], &["en-US"], &locales2), Lang::Zh);
+        // locale.conf 全英文 → 英文
+        let conf3 = ["LANG=en_US.UTF-8"];
+        let locales3: Vec<String> = conf3.iter().flat_map(|l| parse_locale_conf(l)).collect();
+        assert_eq!(detect_with_env(None, &[], &["en-US"], &locales3), Lang::En);
     }
 
     #[test]
