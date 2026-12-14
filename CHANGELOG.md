@@ -1,3 +1,18 @@
+## [0.1.13-beta.0] - 2026-12-14
+### 🚀 新增功能
+
+- [3b94c5e](/-/commit/3b94c5ee9f1732b4af1495042e6d10e1cad84549) 新增(i18n): 配置文件支持 language 字段，优先级最高且 help 跟随 (.rbump.config.toml, .workbuddy/memory/2026-12-14.md, README.md, src/cli/args.rs, src/config/mod.rs, src/i18n/messages.rs, src/i18n/mod.rs, src/main.rs, src/types.rs)
+- [1e4c013](/-/commit/1e4c013a7b66f749e0b15a78e7b6f90f13510a8f) 新增(i18n): 支持中英双语，语言按 locale 自动检测（非中文即英文） (.workbuddy/memory/2026-12-14.md, README.md, src/cli/args.rs, src/cli/errors.rs, src/cli/interactive.rs, src/config/mod.rs, src/config/schema.rs, src/core/changelog.rs, src/core/git.rs, src/core/provider.rs, src/core/version.rs, src/i18n/messages.rs, src/i18n/mod.rs, src/lib.rs, src/main.rs, src/types.rs, src/utils/semver.rs)
+
+### 🩹 修复 Bug
+
+- [9d16204](/-/commit/9d16204e98924f0e230201ad4db1bcdb1be355fd) 修复(i18n): Linux 读 /etc/locale.conf 补齐系统级语言检测 (.workbuddy/memory/2026-12-14.md, README.md, src/i18n/mod.rs)
+- [1fb2180](/-/commit/1fb2180f4d8668ab1abf44113d8e63f86c621e15) 修复(i18n): 自动检测系统区域语言，修复中文 Windows 误判为英文 (.workbuddy/memory/2026-12-14.md, Cargo.lock, Cargo.toml, README.md, src/i18n/mod.rs)
+
+### ✅ 测试用例
+
+- [20ab7e4](/-/commit/20ab7e42ca96e3feb7ee952868a55126c6aaee9f) 测试(i18n): 补充无配置文件场景的 language 回退测试 (.workbuddy/memory/2026-12-14.md, src/config/mod.rs)
+
 ## [0.1.12] - 2026-12-14
 ### 🚀 新增功能
 
