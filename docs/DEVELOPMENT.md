@@ -188,7 +188,7 @@ rbump [package|path] [type] [options]
 
 ### 5.1 三种运行模式（与原 main() 流程一致）
 
-1. **rust 模式**（`--rust` 或目标路径下有 `Cargo.toml` 且 `-r`）：以 `<root>/Cargo.toml` 构造单包配置走 RustVersionProvider；无 type 时交互选择；发布命令固定 `cargo publish`。
+1. **rust 模式**（`--rust` 或目标路径下有 `Cargo.toml` 且 `-r`）：按目标目录加载 `.rbump.config.*` 的 git/defaults/publish，`packagePaths` 由 `<root>/Cargo.toml` 覆盖为单包后走 RustVersionProvider；无 type 时交互选择；发布命令固定 `cargo publish`；`--show-config` 在脏检查前打印合并配置并退出。
 2. **path 模式**（首个位置参数是路径）：`resolve(cwd, path)` 下找 `package.json`（或配合 `-r` 找 `Cargo.toml`），以包名构造单包配置。
 3. **config 模式**（默认）：加载 `.rbump.config.*`；未指定包名时——有 `default` 用 `default`，仅一个包用该包，多包报错列出可选名；`all` 或无 type 时进入交互/批量流程（逐包选择、进度条）。
 
@@ -239,7 +239,7 @@ rbump [package|path] [type] [options]
 - commit 解析：`^(\w+)(\(...\))?` → type/scope；scope 为空时按文件首级目录推断（src/lib→core, dist→build, docs→docs, test/tests/__tests__→tests, examples→examples, .github→ci, scripts→scripts，否则目录名）；
 - emoji/type 映射：feat🚀 fix🩹 perf🔥 refactor♻️ docs📝 style💄 chore🔧 build📦 ci👷 test✅ revert⏪ breaking💥；中文标签：新增/修复/优化/重构/文档/格式/工具/构建/CI/测试/回退/破坏；分组标题：新增功能/修复 Bug/性能优化/…；组排序按 TYPE_ORDER；
 - 行格式：`- [short7](url) 中文(scope): message-without-type (files…)`；
-- 标题：keepachangelog `## [ver] - YYYY-MM-DD`；conventional `## {name} v{ver} (date)`；插入位置：首个 `^#{1,3}\s+` 标题之前，否则追加末尾。
+- 标题：keepachangelog `## [ver] - YYYY-MM-DD`；conventional `## {name} v{ver} (date)`；插入位置：优先第一个版本条目标题（`^## \[ver\]` 或 `^## ver`）之前；无版本条目但有主标题（`^# `）时插到主标题首行之后；都没有则追加末尾（保留 `# Changelog` 主标题在文件开头）。
 
 ### 6.5 安全（对齐 security.ts）
 
@@ -253,6 +253,7 @@ rbump [package|path] [type] [options]
 | 成功（含 dry-run） | 0 |
 | 用户取消（交互确认选择否） | 0 |
 | 参数/配置错误、路径不存在、版本已存在、git 失败等 | 1 |
+| 批量更新部分包失败（交互批量；已成功的包仍会统一提交） | 1 |
 
 复用原"友好错误提示"映射表（版本已存在→建议 `git tag -d`、E401→`npm login`、冲突→解决后重试…），中文输出。
 
@@ -300,4 +301,4 @@ cargo clippy -- -D warnings
 - **智能位置参数解析**：`rbump patch`（单位置参数为合法版本类型且未指定包名）自动识别为类型、操作 default 包——原 TS 版会误判为包名报错（与 README 承诺不符）；
 - **dry-run 脏工作区**：dry-run 只读不落盘，脏工作区仅警告不阻断——原版会阻断；
 - **packagePaths 顺序**：使用 `IndexMap` 保留配置声明顺序（对齐 JS 对象语义），保证 `all` 批量更新时 default 包先处理；
-- **git 失败可见化**：原 TS 版 `spawnSync` 非零退出被静默吞掉，Rust 版对 add/commit/tag/push 检查退出码并以 warn 输出（"nothing to commit" 仍视为成功）。
+- **git 失败可见化**：原 TS 版 `spawnSync` 非零退出被静默吞掉，Rust 版对 add/commit/tag/push 检查退出码：失败写入 `result.error`、CLI 退出码为 1（"nothing to commit" 仍视为成功）；子包 commit 失败不再误报成功，也不会继续打 tag/push。
