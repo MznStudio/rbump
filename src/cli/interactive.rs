@@ -147,4 +147,58 @@ mod tests {
         // 其他类型不受影响
         assert_eq!(preview_of("1.0.0", ReleaseType::Major, Some("1.1.0")), "2.0.0");
     }
+
+    /// 菜单显示值必须与正式计算值逐项一致（conventional 已单独核对，此处排除）。
+    /// 覆盖正式版、各种预发布、毕业边界、0 版本、v 前缀与 build 元数据。
+    #[test]
+    fn test_menu_preview_matches_calculate_for_all_types() {
+        use crate::core::version::VersionManager;
+        use crate::types::Config;
+
+        let dir = std::env::temp_dir().join(format!("rbump-menu-all-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).ok();
+        let manager = VersionManager::new(Config::base(), &dir).unwrap();
+
+        let versions = [
+            "1.2.3",
+            "1.0.0",
+            "1.2.3-beta.0",
+            "1.2.3-beta.1",
+            "1.2.0-beta.1",
+            "1.0.0-beta.1",
+            "2.3.4-rc.0",
+            "0.0.22-beta.0",
+            "v1.2.3",
+            "1.2.3-beta.1+build.5",
+        ];
+        let types = [
+            ReleaseType::Major,
+            ReleaseType::Minor,
+            ReleaseType::Patch,
+            ReleaseType::Next,
+            ReleaseType::PrePatch,
+            ReleaseType::PreMinor,
+            ReleaseType::PreMajor,
+            ReleaseType::AsIs,
+        ];
+
+        let mut mismatches = Vec::new();
+        for version in versions {
+            for t in types {
+                let menu = preview_of(version, t, None);
+                let actual = manager
+                    .calculate_new_version(version, t)
+                    .unwrap_or_else(|_| version.to_string());
+                if menu != actual {
+                    mismatches.push(format!("{} {:?}: 菜单={} 实际={}", version, t, menu, actual));
+                }
+            }
+        }
+        assert!(
+            mismatches.is_empty(),
+            "菜单与计算不一致:\n{}",
+            mismatches.join("\n")
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

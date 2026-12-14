@@ -723,7 +723,7 @@ fn test_conventional_infers_from_git_commits() {
     git(&dir, &["commit", "-m", "chore: init"]);
 
     let config = load_config(&dir).unwrap();
-    let manager = VersionManager::new(config, &dir).unwrap();
+    let mut manager = VersionManager::new(config, &dir).unwrap();
 
     // 只有 chore：无可发布 commit → 回退 patch（行为兼容）
     assert_eq!(
@@ -737,6 +737,32 @@ fn test_conventional_infers_from_git_commits() {
         manager.calculate_new_version("1.0.0", ReleaseType::Conventional).unwrap(),
         "1.1.0",
         "feat 应推断 minor"
+    );
+
+    // 菜单 conventional 行显示的是 conventional_version() 的返回值；
+    // 预览/写入走 calculate_new_version(Conventional)。两者必须一致，
+    // 否则用户看到的菜单版本与实际写入版本不符。
+    let menu_value = manager.conventional_version("1.0.0").unwrap();
+    assert_eq!(menu_value, "1.1.0", "菜单 conventional 行应显示推断的 minor 版本");
+    let options = UpdateOptions {
+        dry_run: true,
+        verbose: false,
+        custom_version: None,
+        auto_commit: Some(false),
+        push: Some(false),
+        publish: false,
+        tag: Some(false),
+        tag_prefix: Some("v".to_string()),
+        changelog: Some(false),
+        is_batch_mode: false,
+        package_version_selections: None,
+    };
+    let preview = manager
+        .preview_update("default", ReleaseType::Conventional, &options)
+        .unwrap();
+    assert_eq!(
+        preview.packages[0].new_version, menu_value,
+        "预览显示的新版本必须与菜单推断值一致"
     );
 
     git(&dir, &["commit", "--allow-empty", "-m", "fix!: break api"]);
