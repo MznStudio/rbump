@@ -1,3 +1,23 @@
+## [0.1.12-beta.0] - 2026-12-14
+### 🩹 修复 Bug
+
+- [4a280d0](/-/commit/4a280d0cf8a533af9dc0598fc5d42680265eb160) 修复(P3): 发布命令白名单校验增加词边界 (src/utils/security.rs)
+- [0c8a6b4](/-/commit/0c8a6b4a3395ba3e48ffb9794ebade9049aaf334) 修复(P2-3): 批量更新部分失败时返回非零退出码 (src/cli/errors.rs, src/main.rs)
+- [170856e](/-/commit/170856e289a7f222635d80ca042b9e347702a25f) 修复(P2-1): CHANGELOG 新版本条目插在主标题之后 (src/core/changelog.rs)
+- [208f6fb](/-/commit/208f6fbfc7c833f674174963b49be4b976ec918c) 修复(P2-2): Rust workspace 子包不再误判为默认包 (src/core/version.rs, tests/integration_test.rs)
+- [0a93f2d](/-/commit/0a93f2d99251f575f04d7a6baa97fab68c0e3ada) 修复(2/2): --rust 模式读取配置并支持 --show-config (src/main.rs, tests/integration_test.rs)
+- [953e3ae](/-/commit/953e3ae11a4a02efda0518769b1afa46f2b5ae92) 修复(1/2): Git 操作失败时返回错误而非成功 (src/core/version.rs, tests/integration_test.rs)
+
+### 📝 文档更新
+
+- [1668461](/-/commit/16684612d03b71aedfe50dbe13d3d42d995c8346) 文档(README.md): 修正 tag 前缀表对 Rust 包的错误描述 (README.md)
+- [3429fe3](/-/commit/3429fe3b64b9a422d12e638bd7e7ee3451f05e3d) 文档(docs): 同步 DEVELOPMENT 规格到本次行为修正 (docs/DEVELOPMENT.md)
+- [6d554b2](/-/commit/6d554b27d04fef6fea5c40d4a8d097d285f6822c) 文档(README.md): 更新 README 与入门文档的 Rust 模式配置说明 (README.md, docs/GETTING-STARTED.md)
+
+### 🔧 工具变更
+
+- [6a2a241](/-/commit/6a2a2413006f54f26913997b558c1f73ebda6c46) 工具(.workbuddy): 新增 workbuddy 代码质检报告文件 (.workbuddy/memory/2026-12-14.md, .workbuddy/xinpect-report.html, .workbuddy/xinpect-report.json)
+
 ## [0.1.11] - 2026-12-13
 ### 📦 构建系统
 
