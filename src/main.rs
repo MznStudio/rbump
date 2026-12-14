@@ -190,7 +190,7 @@ fn execute_update(
 }
 
 /// Rust 项目模式
-fn run_rust_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
+fn run_rust_mode(mut cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
     let root_dir: PathBuf = match &cli.package {
         Some(p) if utils::path::is_path_like(p) && !p.is_empty() => {
             let resolved = utils::path::resolve(cwd, p);
@@ -212,16 +212,31 @@ fn run_rust_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
     let info = provider.get_package_info(&cargo_toml)?;
     let package_name = if info.name.is_empty() { "rust".to_string() } else { info.name };
 
-    let mut project_config = Config::base();
+    // rust 模式同样读取目标目录的配置；packagePaths 由 Cargo.toml 覆盖为单包，
+    // 其余 defaults / git / publish 配置继续生效。
+    let mut project_config = config::load_config_for_path_mode(&root_dir)?;
     project_config.package_paths.clear();
     project_config
         .package_paths
         .insert(package_name.clone(), cargo_toml.to_string_lossy().to_string());
-    project_config.git.auto_commit = Some(!cli.no_commit);
-    project_config.git.push = Some(!cli.no_push);
-    project_config.git.tag = Some(!cli.no_tag);
-    project_config.git.changelog = Some(!cli.no_changelog);
+    project_config.git.auto_commit = Some(cli.effective_auto_commit(&project_config));
+    project_config.git.push = Some(cli.effective_push(&project_config));
+    project_config.git.tag = Some(cli.effective_tag(&project_config));
+    project_config.git.changelog = Some(cli.effective_changelog(&project_config));
     project_config.defaults.release_type = Some(ReleaseType::Patch);
+
+    if !cli.dry_run && project_config.defaults.dry_run == Some(true) {
+        cli.dry_run = true;
+    }
+    if !cli.publish && project_config.defaults.publish == Some(true) {
+        cli.publish = true;
+    }
+
+    // 展示覆盖后的实际配置，且先于脏工作区检查返回（与路径模式一致）。
+    if cli.show_config {
+        show_config(&project_config);
+        return Ok(ExitCode::SUCCESS);
+    }
 
     ensure_clean_or_confirm(&cli, &root_dir)?;
 

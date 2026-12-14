@@ -610,3 +610,52 @@ fn test_git_commit_failure_returns_error() {
     assert!(tags.trim().is_empty(), "commit 失败后不应继续打 tag: {}", tags);
     fs::remove_dir_all(&dir).ok();
 }
+
+/// --rust 模式必须读取目标目录的配置，并支持 --show-config。
+#[test]
+fn test_rust_mode_honors_config_and_show_config() {
+    let dir = temp_project("rust-cli-config");
+    let cargo = "[package]\nname = \"demo\"\nversion = \"1.0.0\"\nedition = \"2021\"\n";
+    fs::write(dir.join("Cargo.toml"), cargo).unwrap();
+    fs::write(
+        dir.join(".rbump.config.toml"),
+        "[git]\ntagPrefix = \"rel-\"\nautoCommit = false\npush = false\ntag = false\n",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_rbump"))
+        .args(["--rust", "patch", "--show-config"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "show-config 失败: {}", stdout);
+    assert!(stdout.contains("rel-"), "配置中的 tagPrefix 未生效: {}", stdout);
+    assert!(stdout.contains("Cargo.toml"), "包路径未显示为 Cargo.toml: {}", stdout);
+    assert!(
+        !stdout.contains("rbump · dry-run"),
+        "--show-config 不应落到 dry-run 预览: {}",
+        stdout
+    );
+
+    // 配置中的 dryRun 必须真正阻止写入（execute_update 检查的是 cli.dry_run）。
+    fs::write(
+        dir.join(".rbump.config.toml"),
+        "[defaults]\ndryRun = true\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rbump"))
+        .args(["--rust", "patch"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "dry-run 失败: {}", stdout);
+    assert!(stdout.contains("rbump · dry-run"), "配置 dryRun 未生效: {}", stdout);
+    assert_eq!(
+        fs::read_to_string(dir.join("Cargo.toml")).unwrap(),
+        cargo,
+        "dry-run 不应写入 Cargo.toml"
+    );
+    fs::remove_dir_all(&dir).ok();
+}
