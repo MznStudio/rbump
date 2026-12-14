@@ -46,12 +46,14 @@ rbump 支持 **中文（zh）** 与 **英文（en）** 两种输出语言。语�
 |---|---|---|
 | 1 | CLI 参数 `--lang` / `-L` | `rbump --lang en patch`、`rbump -L zh patch`（也支持 `--lang=en`） |
 | 2 | 环境变量 `RBUMP_LANG` | `RBUMP_LANG=zh rbump patch` |
-| 3 | 系统 locale（`LC_ALL` / `LC_MESSAGES` / `LANG`） | locale 含 `zh` 用中文，其余（en / ja / fr / de …）用英文；`C` / `POSIX` 视为未指定并跳过 |
-| 4 | 默认 | 无以上设置时为**英文** |
+| 3 | 自动检测：locale 变量 + 系统区域 | POSIX 变量（`LC_ALL` / `LC_MESSAGES` / `LANG`）与系统区域语言**任一含 `zh` 即中文**，否则英文 |
+| 4 | 默认 | 无以上信号时为**英文** |
 
 说明：
 
-- 语言规则是「**非中文即英文**」：只要检测到中文（locale 含 `zh`）就用中文，其他任何环境都用英文。想用中文但 locale 非中文时，显式传 `--lang zh` 或设 `RBUMP_LANG=zh`。
+- 语言规则是「**非中文即英文**」：只要检测到中文信号就用中文，否则英文。
+- **自动检测同时看系统区域语言**（Windows 上为系统首选语言，Unix 上为系统 locale）。这一点很关键：Windows 上 `LANG`/`LC_ALL` 常被 Git Bash 伪造成 `en_US`，无法反映真实语言，因此程序会额外读取系统区域（如 `zh-CN`）——中文 Windows 即使 locale 是英文也会自动显示中文。想强制切换用 `--lang` 或 `RBUMP_LANG`。
+- `C` / `POSIX` / 空值在 locale 变量里视为"未指定"并跳过，不会误判为中文。
 - `--lang` 只影响输出文案，**不改变版本号、tag、commit message 等业务内容**。
 - 作为库调用（`VersionManager` 等）时默认中文、不读取环境变量，语言由 CLI 入口统一决定，避免影响上游程序。
 - 语言会同步作用于 `--help` 示例、预览表格、日志、错误提示，以及 **CHANGELOG 的分组标题**（如 `新增功能` ↔ `Features`）。已写入 CHANGELOG 的历史内容不会被改写。
