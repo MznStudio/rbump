@@ -1,5 +1,7 @@
 # rbump
 
+中文 | [English](README.en.md)
+
 企业级版本管理工具，支持单包与 Monorepo，覆盖 **Node（`package.json`）** 和 **Rust（`Cargo.toml`）** 两类项目。
 
 **纯 Rust 实现，零 Node 依赖**：不依赖 Node.js / npm / 任何 JS 运行时；配置只认 TOML / YAML；Git 操作直接调用系统 `git`。产物是单个原生二进制，Linux / macOS / Windows 均可运行。
