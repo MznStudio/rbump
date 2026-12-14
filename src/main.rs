@@ -246,7 +246,7 @@ fn run_rust_mode(mut cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
         .get_package_version(&package_name)
         .ok_or_else(|| anyhow::anyhow!("Cargo.toml 文件中未找到 [package] 部分的 version 字段"))?;
 
-    let (release_type, custom) = resolve_selection(&cli, &project_config, &package_name, &current_version)?;
+    let (release_type, custom) = resolve_selection(&cli, &project_config, &manager, &package_name, &current_version)?;
 
     let mut options = build_update_options(&cli, &project_config);
     options.custom_version = custom.or(options.custom_version);
@@ -308,7 +308,7 @@ fn run_path_mode(mut cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<Exi
         .get_package_version(&package_name)
         .ok_or_else(|| anyhow::anyhow!("package.json 中未找到 version 字段"))?;
 
-    let (release_type, custom) = resolve_selection(&cli, &project_config, &package_name, &current_version)?;
+    let (release_type, custom) = resolve_selection(&cli, &project_config, &manager, &package_name, &current_version)?;
 
     let mut options = build_update_options(&cli, &project_config);
     options.custom_version = custom.or(options.custom_version);
@@ -385,7 +385,7 @@ fn run_config_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
         .get_package_version(&package)
         .ok_or_else(|| anyhow::anyhow!("读取文件失败 {}", package))?;
 
-    let (release_type, custom) = resolve_selection(&cli, &config, &package, &current_version)?;
+    let (release_type, custom) = resolve_selection(&cli, &config, &manager, &package, &current_version)?;
 
     let mut options = build_update_options(&cli, &config);
     options.custom_version = custom.or(options.custom_version);
@@ -416,7 +416,9 @@ fn run_batch_all(
             std::collections::HashMap::new();
         for name in &package_names {
             if let Some(version) = manager.get_package_version(name) {
-                let selection = select_version_interactive(config, name, &version)?;
+                let conventional_version = manager.conventional_version(&version)?;
+                let selection =
+                    select_version_interactive(config, name, &version, Some(&conventional_version))?;
                 selections.insert(name.clone(), selection);
             }
         }
@@ -520,6 +522,7 @@ fn run_batch_all(
 fn resolve_selection(
     cli: &Cli,
     config: &Config,
+    manager: &VersionManager,
     package_name: &str,
     current_version: &str,
 ) -> anyhow::Result<(ReleaseType, Option<String>)> {
@@ -535,7 +538,13 @@ fn resolve_selection(
             "未指定版本类型。非交互环境请显式传入类型（如 patch）或使用 --custom <版本>"
         );
     }
-    let selection = select_version_interactive(config, package_name, current_version)?;
+    let conventional_version = manager.conventional_version(current_version)?;
+    let selection = select_version_interactive(
+        config,
+        package_name,
+        current_version,
+        Some(&conventional_version),
+    )?;
     Ok((selection.r#type, selection.custom_version))
 }
 

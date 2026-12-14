@@ -398,7 +398,7 @@ rbump [PACKAGE|PATH] [TYPE] [选项]
 | `pre-minor` | 当前预发布且 minor 未变则预发布号 +1；否则 minor +1 加 `-beta.0` | `1.2.3` → `1.3.0-beta.0`；`1.3.0-beta.0` → `1.3.0-beta.1` |
 | `pre-major` | 当前预发布且 major 未变则预发布号 +1；否则 major +1 加 `-beta.0` | `1.2.3` → `2.0.0-beta.0` |
 | `as-is` | 保持当前版本（配合 `--custom` 写死指定版本） | 不变 / 写 `--custom 2.0.0` |
-| `conventional` | 版本按 patch 递增，并解析最近的 conventional commits 生成分组 CHANGELOG | `1.2.3` → `1.2.4`（顺带产出 CHANGELOG） |
+| `conventional` | 从上次 tag 以来的 commit subject 推断级别（`feat!`/`BREAKING` → major，`feat` → minor，`fix`/`perf` → patch，无可发布 commit 回退 patch），并生成分组 CHANGELOG | `1.2.3` → `1.3.0`（有 feat 时）；`1.2.3` → `1.2.4`（仅 fix 时） |
 
 > 版本号解析较宽松：允许前导 `v`（`v1.2.3`）、允许缺省 patch 位（`1.2` 视为 `1.2.0`）。
 

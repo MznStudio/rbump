@@ -18,7 +18,7 @@ fn theme() -> ColorfulTheme {
 }
 
 /// 展示用的候选版本（对齐 interactive.ts 的 choices 文案）
-fn preview_of(current: &str, t: ReleaseType) -> String {
+fn preview_of(current: &str, t: ReleaseType, conventional_version: Option<&str>) -> String {
     // pre-minor / pre-major 的展示基于去掉预发布段的基线（对齐 semver.coerce 行为）
     let base = || -> String {
         sv::parse_version(current)
@@ -35,7 +35,9 @@ fn preview_of(current: &str, t: ReleaseType) -> String {
         ReleaseType::Minor => sv::inc_minor(current).unwrap_or_else(|_| current.to_string()),
         ReleaseType::Patch => sv::inc_patch(current).unwrap_or_else(|_| current.to_string()),
         ReleaseType::Next => sv::inc_patch(current).unwrap_or_else(|_| current.to_string()),
-        ReleaseType::Conventional => sv::inc_patch(current).unwrap_or_else(|_| current.to_string()),
+        ReleaseType::Conventional => conventional_version
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| sv::inc_patch(current).unwrap_or_else(|_| current.to_string())),
         ReleaseType::PrePatch => {
             if sv::is_prerelease(current) {
                 sv::inc_prerelease(current, "beta").unwrap_or_else(|_| current.to_string())
@@ -54,6 +56,7 @@ pub fn select_version_interactive(
     config: &Config,
     display_name: &str,
     current_version: &str,
+    conventional_version: Option<&str>,
 ) -> anyhow::Result<VersionSelection> {
     let types = [
         ReleaseType::Major,
@@ -69,7 +72,7 @@ pub fn select_version_interactive(
 
     let items: Vec<String> = types
         .iter()
-        .map(|t| format!("{} {}", t.as_str(), preview_of(current_version, *t)))
+        .map(|t| format!("{} {}", t.as_str(), preview_of(current_version, *t, conventional_version)))
         .chain(std::iter::once("custom ...".to_string()))
         .collect();
 
@@ -126,4 +129,22 @@ pub fn confirm_continue(dry_run: bool) -> anyhow::Result<bool> {
         .default(true)
         .interact()
         .map_err(|e| anyhow::anyhow!("交互确认失败: {}", e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_preview_of_conventional_uses_inferred_version() {
+        assert_eq!(
+            preview_of("1.0.0", ReleaseType::Conventional, Some("1.1.0")),
+            "1.1.0",
+            "菜单 conventional 行应显示 commit 推断结果，而非固定 patch"
+        );
+        // 未传推断结果时保持旧行为，避免影响无 git 场景
+        assert_eq!(preview_of("1.0.0", ReleaseType::Conventional, None), "1.0.1");
+        // 其他类型不受影响
+        assert_eq!(preview_of("1.0.0", ReleaseType::Major, Some("1.1.0")), "2.0.0");
+    }
 }

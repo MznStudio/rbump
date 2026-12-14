@@ -208,7 +208,7 @@ rbump [package|path] [type] [options]
 | pre-minor | 已是预发布 → 先算 `preminor beta`，若 minor 位确实变大则取之，否则 `prerelease` 自增；否则 → `preminor beta` |
 | pre-major | 同上，major 位 |
 | as-is | 原样返回 |
-| conventional | 等价 patch |
+| conventional | 读 `get_commits_since_last_tag()` 的 subject → `infer_release_type`：`!:` / `BREAKING` 开头 → major，`feat` → minor，`fix` / `perf` → patch，其余忽略；无命中回退 patch。菜单预览与正式计算共用 `conventional_version()` |
 
 **与 npm semver 的兼容细节**：
 - 宽松解析：容忍前导 `v`、`=`、` x`（`1.2` 视为 `1.2.0`）——解析失败才报"无效版本";

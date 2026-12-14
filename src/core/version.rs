@@ -4,7 +4,7 @@ use std::process::Command;
 
 use anyhow::{anyhow, Result};
 
-use crate::core::changelog::ChangelogManager;
+use crate::core::changelog::{infer_release_type, ChangelogManager};
 use crate::core::git::GitManager;
 use crate::core::provider::{provider_for_path, project_type_for_path, tag_name_for};
 use crate::types::*;
@@ -79,9 +79,18 @@ impl VersionManager {
                 }
             }
             ReleaseType::AsIs => current_version.to_string(),
-            ReleaseType::Conventional => sv::inc_patch(current_version)?,
+            ReleaseType::Conventional => self.conventional_version(current_version)?,
         };
         Ok(new_version)
+    }
+
+    /// conventional 类型的实际版本：读自上次 tag 以来的 commit 推断级别，无可发布 commit 时回退 patch。
+    /// 预览菜单与正式版本计算共用此方法，避免两条路径结果不一致。
+    pub fn conventional_version(&self, current_version: &str) -> Result<String> {
+        let commits = self.git_manager.get_commits_since_last_tag();
+        let messages: Vec<String> = commits.iter().map(|c| c.message.clone()).collect();
+        let release_type = infer_release_type(&messages).unwrap_or(ReleaseType::Patch);
+        self.calculate_new_version(current_version, release_type)
     }
 
     /// 是否为默认包（对齐 _isDefaultPackage）

@@ -7,11 +7,15 @@ use chrono::Local;
 use regex::Regex;
 
 use crate::core::git::Commit;
+use crate::types::ReleaseType;
 
 static RE_COMMIT_TYPE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\w+)(?:\(([^)]+)\))?").unwrap());
 static RE_STRIP_TYPE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\w+)(?:\([^)]+\))?:\s*").unwrap());
+// 破坏性变更约定：type! 或 type(scope)!（subject-only，不读 body footer）
+static RE_BREAKING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\w+(?:\([^)]+\))?!:").unwrap());
 static RE_HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^#{1,3}\s+").unwrap());
 // 版本条目二级标题：KeepAChangelog `## [1.0.0]` / Conventional `## 1.0.0`，不含 `# Changelog` 主标题
 static RE_VERSION_HEADING: LazyLock<Regex> =
@@ -52,6 +56,44 @@ pub enum ChangelogFormat {
 
 pub struct ChangelogManager {
     root_dir: PathBuf,
+}
+
+/// 从 conventional commit subject 推断版本级别（纯函数，便于单测）。
+/// 规则：breaking（`!:` / `BREAKING` 开头）→ major，feat → minor，fix/perf → patch，其余忽略。
+pub(crate) fn infer_release_type(messages: &[String]) -> Option<ReleaseType> {
+    fn rank(t: ReleaseType) -> u8 {
+        match t {
+            ReleaseType::Major => 3,
+            ReleaseType::Minor => 2,
+            ReleaseType::Patch => 1,
+            _ => 0,
+        }
+    }
+
+    let mut best: Option<ReleaseType> = None;
+    for message in messages {
+        let level = if RE_BREAKING.is_match(message) || message.starts_with("BREAKING") {
+            Some(ReleaseType::Major)
+        } else {
+            match RE_COMMIT_TYPE
+                .captures(message)
+                .and_then(|c| c.get(1))
+                .map(|m| m.as_str())
+            {
+                Some("feat") => Some(ReleaseType::Minor),
+                Some("fix") | Some("perf") => Some(ReleaseType::Patch),
+                _ => None,
+            }
+        };
+        if let Some(level) = level {
+            match best {
+                None => best = Some(level),
+                Some(cur) if rank(level) > rank(cur) => best = Some(level),
+                _ => {}
+            }
+        }
+    }
+    best
 }
 
 impl ChangelogManager {
@@ -328,6 +370,26 @@ mod tests {
         let m = manager();
         assert_eq!(m.parse_commit_message("feat(cli): add flag"), ("feat".into(), "cli".into()));
         assert_eq!(m.parse_commit_message("fix: bug"), ("fix".into(), String::new()));
+    }
+
+    #[test]
+    fn test_infer_release_type() {
+        let msgs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // 感叹号破坏性约定（subject-only，不读 body）
+        assert_eq!(infer_release_type(&msgs(&["feat!: drop old api"])), Some(ReleaseType::Major));
+        assert_eq!(infer_release_type(&msgs(&["fix(parser)!: rewrite"])), Some(ReleaseType::Major));
+        assert_eq!(infer_release_type(&msgs(&["BREAKING CHANGE: drop old api"])), Some(ReleaseType::Major));
+        // 类型映射
+        assert_eq!(infer_release_type(&msgs(&["feat(cli): add flag"])), Some(ReleaseType::Minor));
+        assert_eq!(infer_release_type(&msgs(&["fix: bug", "perf: faster"])), Some(ReleaseType::Patch));
+        // 混合取最高
+        assert_eq!(
+            infer_release_type(&msgs(&["fix: a", "feat: b", "chore: c"])),
+            Some(ReleaseType::Minor)
+        );
+        // 无可发布 commit
+        assert_eq!(infer_release_type(&msgs(&["docs: readme", "chore: tidy", "random message"])), None);
+        assert_eq!(infer_release_type(&[]), None);
     }
 
     #[test]

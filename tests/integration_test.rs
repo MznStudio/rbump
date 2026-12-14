@@ -712,3 +712,39 @@ fn test_rust_workspace_subpackage_is_not_default() {
 
     fs::remove_dir_all(&dir).ok();
 }
+
+/// conventional 从真实 git commit subject 推断版本级别，无可发布 commit 时回退 patch
+#[test]
+fn test_conventional_infers_from_git_commits() {
+    let dir = temp_project("conventional-infer");
+    fs::write(dir.join("package.json"), r#"{ "name": "t", "version": "1.0.0" }"#).unwrap();
+    git_init(&dir);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-m", "chore: init"]);
+
+    let config = load_config(&dir).unwrap();
+    let manager = VersionManager::new(config, &dir).unwrap();
+
+    // 只有 chore：无可发布 commit → 回退 patch（行为兼容）
+    assert_eq!(
+        manager.calculate_new_version("1.0.0", ReleaseType::Conventional).unwrap(),
+        "1.0.1",
+        "无可发布 commit 应回退 patch"
+    );
+
+    git(&dir, &["commit", "--allow-empty", "-m", "feat(cli): add flag"]);
+    assert_eq!(
+        manager.calculate_new_version("1.0.0", ReleaseType::Conventional).unwrap(),
+        "1.1.0",
+        "feat 应推断 minor"
+    );
+
+    git(&dir, &["commit", "--allow-empty", "-m", "fix!: break api"]);
+    assert_eq!(
+        manager.calculate_new_version("1.0.0", ReleaseType::Conventional).unwrap(),
+        "2.0.0",
+        "破坏性变更应推断 major"
+    );
+
+    fs::remove_dir_all(&dir).ok();
+}

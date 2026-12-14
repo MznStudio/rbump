@@ -191,7 +191,7 @@ rbump [PACKAGE|PATH] [TYPE] [选项]
 | `pre-minor` | minor +1，patch 清零，加 `-beta.0` | `1.3.0-beta.0` |
 | `pre-major` | major +1，低位清零，加 `-beta.0` | `2.0.0-beta.0` |
 | `as-is` | 保持当前版本不变（通常配合 `--custom` 写死版本） | `1.2.3` |
-| `conventional` | 版本按 `patch` 递增，并根据 conventional commits 生成分组 CHANGELOG | `1.2.4` |
+| `conventional` | 从上次 tag 以来的 commit subject 推断级别：`feat!` / `BREAKING` → major，`feat` → minor，`fix` / `perf` → patch，无可发布 commit 回退 patch；同时生成分组 CHANGELOG | `1.3.0`（有 feat 时） |
 
 ### 预发布版本的"毕业"行为
 
