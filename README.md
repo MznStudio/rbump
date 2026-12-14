@@ -353,7 +353,7 @@ publish:
 | Node 主包（`default`），默认前缀 `v` | `v{version}` | `v1.2.4` |
 | Node 子包 | `{包名}@{version}` | `cli@1.2.4` |
 | Rust 包（包括主包） | `{包名}@{version}` | `my-crate@0.4.2` |
-| 自定义前缀（`--tag-prefix` / `tagPrefix` ≠ `v`） | `{前缀}{version}`（所有包统一） | `rel1.2.4` |
+| 自定义前缀（`--tag-prefix` / `tagPrefix` ≠ `v`，仅对 Node 包生效） | `{前缀}{version}`（Rust 包不受影响，仍为 `{包名}@{version}`） | `rel1.2.4` |
 
 打 tag 前会检查 tag 是否已存在；冲突时在任何文件写入前中止，避免"版本已改、tag 没打"的不一致状态。
 
