@@ -15,6 +15,44 @@ pub const CONFIG_CANDIDATES: &[&str] = &[
     ".rbump.config.yml",
 ];
 
+/// 轻量预读配置文件的 `language` 字段，供 CLI 入口在渲染 help 前确定语言。
+///
+/// 与 `load_config` 共用同一套文件查找规则（`RBUMP_CONFIG` > 候选文件），
+/// 但只反序列化 language 字段、不校验其他配置、任何错误都静默返回 `None`
+/// ——这样配置文件即使有其他问题，也不影响 help 正常显示。
+pub fn peek_language(root_dir: &Path) -> Option<crate::i18n::Lang> {
+    #[derive(serde::Deserialize, Default)]
+    #[serde(rename_all = "camelCase", default)]
+    struct LangOnly {
+        language: Option<String>,
+    }
+
+    let path = peek_config_path(root_dir)?;
+    let content = fs::read_to_string(&path).ok()?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    let parsed: LangOnly = match ext {
+        "toml" => toml::from_str(&content).ok()?,
+        "yaml" | "yml" => serde_yaml::from_str(&content).ok()?,
+        _ => return None,
+    };
+    parsed.language.and_then(|s| crate::i18n::Lang::parse(&s))
+}
+
+/// 按查找规则返回配置文件路径（不读内容、不校验）。
+fn peek_config_path(root_dir: &Path) -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("RBUMP_CONFIG") {
+        let p = PathBuf::from(&env_path);
+        return Some(if p.is_absolute() { p } else { root_dir.join(p) });
+    }
+    CONFIG_CANDIDATES
+        .iter()
+        .map(|name| root_dir.join(name))
+        .find(|p| p.is_file())
+}
+
 /// 加载配置：
 /// 1. 若设置了 `RBUMP_CONFIG` 环境变量，优先加载该文件；
 /// 2. 否则按 CONFIG_CANDIDATES 顺序在 root_dir 下查找；
@@ -126,6 +164,36 @@ push = false
         let config = load_config(&dir).unwrap();
         assert_eq!(config.package_paths.len(), 1);
         assert!(!config.git.auto_commit());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn test_peek_language() {
+        use crate::i18n::Lang;
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-lang-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // TOML：language = "zh"，且带其他字段（应被忽略）
+        fs::write(
+            dir.join(".rbump.config.toml"),
+            "language = \"zh\"\n[git]\npush = false\n",
+        )
+        .unwrap();
+        assert_eq!(peek_language(&dir), Some(Lang::Zh));
+
+        // 无效 language 值 → None
+        fs::write(dir.join(".rbump.config.toml"), "language = \"fr\"\n").unwrap();
+        assert_eq!(peek_language(&dir), None);
+
+        // YAML 同样支持
+        fs::remove_file(dir.join(".rbump.config.toml")).unwrap();
+        fs::write(
+            dir.join(".rbump.config.yaml"),
+            "language: en\npackagePaths: {}\n",
+        )
+        .unwrap();
+        assert_eq!(peek_language(&dir), Some(Lang::En));
+
         fs::remove_dir_all(&dir).ok();
     }
 

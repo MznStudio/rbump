@@ -153,9 +153,13 @@ fn pre_scan_lang() -> Option<Lang> {
 
 /// 解析 CLI：先确定语言，再生成对应语言的 help 并解析。
 pub fn parse_cli() -> Cli {
-    // 预扫描 --lang，交给 detect 统一处理（含 RBUMP_LANG / locale 回退）
+    // 预读配置文件的 language（优先级最高），再预扫描 --lang，
+    // 一起交给 detect 统一处理（含 RBUMP_LANG / locale 回退），使 help 也跟随配置语言。
+    let config_lang = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| crate::config::peek_language(&cwd));
     let pre = pre_scan_lang();
-    i18n::set_lang(i18n::detect(pre));
+    i18n::set_lang(i18n::detect(config_lang, pre));
     let matches = localized_command().get_matches();
     Cli::from_arg_matches(&matches).expect("clap matches should parse into Cli")
 }

@@ -152,6 +152,8 @@ pub struct Config {
     pub package_paths: IndexMap<String, String>,
     #[serde(skip_deserializing)]
     pub used_config_path: Option<std::path::PathBuf>,
+    /// 输出语言（zh / en），优先级最高，覆盖 CLI / 环境变量 / 系统检测
+    pub language: Option<String>,
     pub defaults: DefaultsConfig,
     pub git: GitConfig,
     pub publish: PublishConfig,
@@ -164,6 +166,7 @@ impl Config {
         Config {
             package_paths,
             used_config_path: None,
+            language: None,
             defaults: DefaultsConfig::default(),
             git: GitConfig::default(),
             publish: PublishConfig::default(),

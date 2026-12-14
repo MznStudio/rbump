@@ -3,6 +3,9 @@
 #   cli = "packages/cli/package.json"
 # 支持的文件格式：.rbump.config.toml / .rbump.config.yaml / .rbump.config.yml
 
+# 输出语言：zh / en（优先级最高，覆盖 --lang 与系统检测；默认自动检测）
+# language = "zh"
+
 [packagePaths]
 default = "Cargo.toml"
 

@@ -68,6 +68,17 @@ fn run(mut cli: Cli) -> anyhow::Result<ExitCode> {
     run_config_mode(cli, &cwd)
 }
 
+/// 加载完整配置后应用 `language`（配置文件优先级最高）。
+/// parse_cli 阶段已预读 cwd 配置使 help 跟随；这里再应用一次，
+/// 确保路径模式 / Rust 模式下目标目录的配置也能覆盖语言。
+fn apply_config_language(config: &Config) {
+    if let Some(ref s) = config.language {
+        if let Some(lang) = i18n::Lang::parse(s) {
+            i18n::set_lang(lang);
+        }
+    }
+}
+
 /// 脏工作区检查：确认或中止
 fn ensure_clean_or_confirm(cli: &Cli, root_dir: &Path) -> anyhow::Result<()> {
     let git_manager = GitManager::new(root_dir);
@@ -223,6 +234,7 @@ fn run_rust_mode(mut cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
     // rust 模式同样读取目标目录的配置；packagePaths 由 Cargo.toml 覆盖为单包，
     // 其余 defaults / git / publish 配置继续生效。
     let mut project_config = config::load_config_for_path_mode(&root_dir)?;
+    apply_config_language(&project_config);
     project_config.package_paths.clear();
     project_config.package_paths.insert(
         package_name.clone(),
@@ -299,6 +311,7 @@ fn run_path_mode(mut cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<Exi
     // 加载目标目录的配置，然后覆盖 packagePaths 为单包
     // 路径模式允许配置只写 defaults / git / publish，不强制 packagePaths
     let mut project_config = config::load_config_for_path_mode(&resolved)?;
+    apply_config_language(&project_config);
     if !cli.dry_run && project_config.defaults.dry_run == Some(true) {
         cli.dry_run = true;
     }
@@ -342,6 +355,7 @@ fn run_path_mode(mut cli: Cli, cwd: &Path, path_arg: &str) -> anyhow::Result<Exi
 /// 配置模式（默认入口）
 fn run_config_mode(cli: Cli, cwd: &Path) -> anyhow::Result<ExitCode> {
     let config = config::load_config(cwd)?;
+    apply_config_language(&config);
 
     if cli.show_config {
         show_config(&config);
@@ -603,6 +617,12 @@ fn show_config(config: &Config) {
         .load_preset(UTF8_FULL_CONDENSED)
         .set_header(vec![m.tbl_item, m.tbl_value])
         .add_row(vec![m.cfg_file, &config_path]);
+
+    let language_display = match &config.language {
+        Some(s) => s.as_str(),
+        None => m.cfg_language_auto,
+    };
+    basic.add_row(vec![m.cfg_language, language_display]);
 
     for (name, path) in &config.package_paths {
         basic.add_row(vec![m.cfg_package_path, &format!("{} = {}", name, path)]);

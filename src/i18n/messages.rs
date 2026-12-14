@@ -115,6 +115,8 @@ define_messages! {
     heading_config => "rbump · 当前配置", "rbump · Current configuration";
     cfg_default => "(默认配置)", "(default configuration)";
     cfg_file => "配置文件", "Config file";
+    cfg_language => "输出语言", "Output language";
+    cfg_language_auto => "自动检测", "auto-detect";
     cfg_package_path => "包路径", "Package path";
     cfg_publish_command => "发布命令", "Publish command";
     cfg_no_packages => "(无包路径)", "(no package paths)";

@@ -44,14 +44,16 @@ rbump 支持 **中文（zh）** 与 **英文（en）** 两种输出语言。语�
 
 | 优先级 | 方式 | 示例 |
 |---|---|---|
-| 1 | CLI 参数 `--lang` / `-L` | `rbump --lang en patch`、`rbump -L zh patch`（也支持 `--lang=en`） |
-| 2 | 环境变量 `RBUMP_LANG` | `RBUMP_LANG=zh rbump patch` |
-| 3 | 自动检测：locale 变量 + 系统区域 | POSIX 变量（`LC_ALL` / `LC_MESSAGES` / `LANG`）与系统区域语言**任一含 `zh` 即中文**，否则英文 |
-| 4 | 默认 | 无以上信号时为**英文** |
+| 1 | 配置文件顶层 `language`（最高） | `.rbump.config.toml` 里写 `language = "zh"`，覆盖下面所有方式（含 `--help`） |
+| 2 | CLI 参数 `--lang` / `-L` | `rbump --lang en patch`、`rbump -L zh patch`（也支持 `--lang=en`） |
+| 3 | 环境变量 `RBUMP_LANG` | `RBUMP_LANG=zh rbump patch` |
+| 4 | 自动检测：locale 变量 + 系统区域 | POSIX 变量（`LC_ALL` / `LC_MESSAGES` / `LANG`）与系统区域语言**任一含 `zh` 即中文**，否则英文 |
+| 5 | 默认 | 无以上信号时为**英文** |
 
 说明：
 
-- 语言规则是「**非中文即英文**」：只要检测到中文信号就用中文，否则英文。
+- **配置文件 `language` 优先级最高**：项目一旦指定，命令行 `--lang` 和环境变星都盖不过它，连 `--help` 也会跟随。适合在语言检测不可靠的环境（鸿蒙、无 locale 变量的 CI）固定语言；临时改语言请修改配置文件或注释掉该字段。
+- 语言规则是「**非中文即英文**」：自动检测时只要检测到中文信号就用中文，否则英文。
 - **自动检测同时看系统级语言信号**（三平台各有可靠来源）：
   - Windows：`GetUserPreferredUILanguages`（系统首选语言）
   - macOS：`CFLocaleCopyPreferredLanguages`（系统首选语言）
@@ -275,7 +277,15 @@ rbump 只识别以下三种文件名，按优先级取第一个找到的：
 
 ### 配置字段
 
-配置分为 `[packagePaths]`、`[defaults]`、`[git]`、`[publish]` 四段，均为可选。
+配置包含顶层字段 `language` 与四个配置段 `[packagePaths]`、`[defaults]`、`[git]`、`[publish]`，均为可选。
+
+#### 顶层 `language` —— 输出语言
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `language` | string | 自动检测 | `"zh"` 中文 / `"en"` 英文（也接受 `zh-CN`、`en-US`、`中文`、`英文` 等写法） |
+
+这是**优先级最高**的语言设置：配置文件一旦指定，就覆盖 `--lang`、`RBUMP_LANG` 和系统 locale 自动检测——包括 `--help` 的输出语言。适合在语言检测不可靠的环境（如鸿蒙、无 locale 变量的 CI）里固定语言。非法值会被忽略，回落到下一级设置。详见[多语言](#多语言)。
 
 #### `[packagePaths]` —— 声明要管理的包
 
@@ -321,6 +331,8 @@ rbump 只识别以下三种文件名，按优先级取第一个找到的：
 **TOML：**
 
 ```toml
+language = "zh"   # 可选：输出语言，优先级最高
+
 [packagePaths]
 default = "package.json"
 cli = "packages/cli/package.json"
@@ -345,6 +357,7 @@ command = "pnpm publish --access public --no-git-checks"
 **YAML（等价写法）：**
 
 ```yaml
+language: zh   # 可选：输出语言，优先级最高
 packagePaths:
   default: package.json
   cli: packages/cli/package.json
