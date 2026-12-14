@@ -306,6 +306,8 @@ rbump --rust minor
 ```
 
 > Rust 模式下的 tag 命名不使用 `tagPrefix`，而是 `<package-name>@<version>`（如 `my-crate@0.4.2`），契合 crates.io 惯例。
+>
+> Rust 模式同样读取 `.rbump.config.*` 中的 `git` / `defaults` / `publish`（配置里的 `packagePaths` 由根 `Cargo.toml` 覆盖），因此 `rbump -r patch --show-config` 可用。
 
 ### 8.3 Monorepo（配置驱动）
 

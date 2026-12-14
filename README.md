@@ -102,6 +102,8 @@ rbump -r patch           # 0.4.1 → 0.4.2，tag 为 my-crate@0.4.2
 rbump --rust minor
 ```
 
+Rust 模式同样读取 `.rbump.config.*` 中的 `git` / `defaults` / `publish` 配置（`packagePaths` 由根 `Cargo.toml` 覆盖），`--show-config` 也可用。
+
 ### 3. Monorepo（配置驱动）
 
 在项目根目录创建 `.rbump.config.toml`：
@@ -330,13 +332,13 @@ publish:
 |---|---|---|---|
 | 配置模式 | `rbump cli patch`、`rbump all minor`、`rbump patch` | `.rbump.config.*` 或 `RBUMP_CONFIG` | ✅ 生效 |
 | Node 路径模式 | `rbump ./packages/x patch` | 加载配置里的 git/defaults/publish，`packagePaths` 由路径参数覆盖 | ✅ 生效 |
-| Rust 单包模式 | `rbump -r patch` | 只用 CLI 参数，不加载配置文件 | ❌ 不涉及 |
+| Rust 单包模式 | `rbump -r patch` | 加载配置里的 git/defaults/publish，`packagePaths` 由根 `Cargo.toml` 覆盖 | ✅ 生效 |
 | 交互式批量 | `rbump all`（不带类型，TTY 环境） | 配置模式 + 逐包选择类型 | — |
 
 说明：
 
 - **配置模式**主要面向 Node Monorepo：靠 `[packagePaths]` 编排多个包。
-- **Rust 单包模式**是快捷模式，配置完全来自 CLI 参数（`--no-commit` / `--no-push` / `--tag-prefix` 等），不需要也不加载配置文件。
+- **Rust 单包模式**读取配置文件中的 `git` / `defaults` / `publish`，CLI 参数（`--no-commit` / `--no-push` / `--tag-prefix` 等）优先覆盖；`packagePaths` 始终由根 `Cargo.toml` 决定。
 - **混合仓库**推荐用配置模式，把 `package.json` 与 `Cargo.toml` 都写进 `[packagePaths]`，rbump 会逐包按路径判定生态。
 - **非交互环境**（CI / 脚本）下，`rbump all` 必须显式给出升级类型，否则会因需要交互选择而报错。
 
@@ -437,7 +439,7 @@ Rust 项目忘了加 `-r`，或路径模式指向的目录里没有对应清单�
 先提交现有改动；确认安全时可加 `-u / --allow-uncommitted`。dry-run 下只会警告。
 
 **Q：配置没生效 / 用了默认配置**
-文件名必须严格是 `.rbump.config.toml / .yaml / .yml`，且位于运行 `rbump` 的目录。用 `rbump --show-config` 查看实际加载结果；也可用 `RBUMP_CONFIG=./path/to/config.toml rbump ...` 显式指定。注意 Rust 单包模式（`-r`）本来就不加载配置文件。
+文件名必须严格是 `.rbump.config.toml / .yaml / .yml`，且位于运行 `rbump` 的目录。用 `rbump --show-config` 查看实际加载结果；也可用 `RBUMP_CONFIG=./path/to/config.toml rbump ...` 显式指定。Rust 单包模式（`-r`）同样会读取配置文件。
 
 **Q：YAML / TOML 字段名不生效**
 配置字段统一用 camelCase（`autoCommit`、`tagPrefix`、`commitMessage`），CLI 选项用 kebab-case（`--no-push`、`--tag-prefix`）。
@@ -449,7 +451,7 @@ Rust 项目忘了加 `-r`，或路径模式指向的目录里没有对应清单�
 `[packagePaths]` 中的路径必须是项目内的相对路径；rbump 会校验清单文件不超出项目根目录。
 
 **Q：`--show-config` 在 Rust 模式没反应**
-`--show-config` 定位在 Node 环境（配置模式与 Node 路径模式）；Rust 单包模式的参数完全来自 CLI，不使用它。
+Rust 单包模式已支持 `rbump -r patch --show-config`：打印合并后的配置并退出，不执行版本更新。若仍无输出，确认运行目录与配置文件位置一致。
 
 ---
 
