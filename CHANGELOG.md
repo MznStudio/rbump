@@ -1,3 +1,16 @@
+## [0.1.12] - 2026-12-14
+### 🚀 新增功能
+
+- [12a05a9](/-/commit/12a05a9e8a204ac8b020605bf16ee5d27ff1f7f8) 新增(conventional): 按 commit 真推断版本并同步菜单预览 (README.md, docs/DEVELOPMENT.md, docs/GETTING-STARTED.md, src/cli/interactive.rs, src/core/changelog.rs, src/core/version.rs, src/main.rs, tests/integration_test.rs)
+
+### 📝 文档更新
+
+- [c3652fe](/-/commit/c3652feb274c237d8a45ae9fc33960d548035f56) 文档(.workbuddy): 更新文档以同步 conventional 版本推断的实现变更 (.workbuddy/memory/2026-12-14.md)
+
+### ✅ 测试用例
+
+- [18bb9b6](/-/commit/18bb9b69c3c506f1e92a073c84e396bf12bf3267) 测试(core): 核对菜单预览值与正式计算值一致 (src/cli/interactive.rs, tests/integration_test.rs)
+
 ## [0.1.12-beta.0] - 2026-12-14
 ### 🩹 修复 Bug
 
