@@ -1,3 +1,13 @@
+## [0.1.13] - 2026-12-14
+### 🚀 新增功能
+
+- [9a2be01](/-/commit/9a2be01d2214f5b6a33f041ea85680421bb04ac2) 新增(i18n): --lang 增加小写 -l 别名，与 -L 并存 (.workbuddy/memory/2026-12-14.md, README.md, src/cli/args.rs)
+
+### 📝 文档更新
+
+- [39e41ef](/-/commit/39e41efaed57afb9a6ea2c14f4450d817d58effa) 文档(docs): 同步 DEVELOPMENT/GETTING-STARTED 的 i18n 内容 (.workbuddy/memory/2026-12-14.md, docs/DEVELOPMENT.md, docs/GETTING-STARTED.md)
+- [d0beb78](/-/commit/d0beb7833d70ae7782c27b4a214f42f4986b321a) 文档(.workbuddy): 新增英文 README，中文 README 设为默认 (.workbuddy/memory/2026-12-14.md, README.en.md, README.md)
+
 ## [0.1.13-beta.0] - 2026-12-14
 ### 🚀 新增功能
 
