@@ -187,7 +187,17 @@ rbump **只会读取以下三种名字之一**的配置文件（按此顺序，�
 
 ### 7.2 完整配置字段与默认值
 
-配置分三段：`[packagePaths]`、`[git]`、`[publish]`（可选）、`[defaults]`（可选）。
+配置包含顶层字段 `language` 与四段：`[packagePaths]`、`[git]`、`[publish]`（可选）、`[defaults]`（可选），均为可选。
+
+#### 顶层 `language` —— 输出语言
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `language` | string | 自动检测 | `"zh"` 中文 / `"en"` 英文（也接受 `zh-CN`、`en-US`、`中文`、`英文`） |
+
+这是**优先级最高**的语言设置：一旦指定，就覆盖 `--lang`、`RBUMP_LANG` 和系统 locale 自动检测，连 `--help` 也会跟随。适合在语言检测不可靠的环境（鸿蒙、无 locale 变量的 CI）固定语言；非法值忽略、回落到下一级。
+
+语言优先级（高 → 低）：配置文件 `language` > `--lang`（`-l`/`-L`）> `RBUMP_LANG` > 系统信号（POSIX locale 变量 + 系统区域 + Linux `/etc/locale.conf`，任一含 `zh` 即中文）> 默认英文。`--lang` 只影响输出文案，不改版本号/tag/commit message。
 
 #### `[packagePaths]` —— 声明要管理的包
 
@@ -232,6 +242,8 @@ rbump **只会读取以下三种名字之一**的配置文件（按此顺序，�
 **TOML（推荐）**：
 
 ```toml
+language = "zh"   # 可选：输出语言，优先级最高
+
 [packagePaths]
 default = "package.json"
 cli = "packages/cli/package.json"
@@ -255,6 +267,7 @@ releaseType = "patch"
 **YAML（等价写法，字段名同样用 camelCase）**：
 
 ```yaml
+language: zh   # 可选：输出语言，优先级最高
 packagePaths:
   default: package.json
   cli: packages/cli/package.json
@@ -377,6 +390,7 @@ rbump [PACKAGE|PATH] [TYPE] [选项]
 | `-P, --publish` | 更新后执行发布命令（见 `[publish].command`） |
 | `-c, --show-config` | 打印当前合并后的配置并退出 |
 | `-r, --rust` | Rust 项目模式，更新 `Cargo.toml` |
+| `-l, -L, --lang <LANG>` | 输出语言 `zh` / `en`（`-l` 为 `-L` 的小写别名），详见第 7.2 节 |
 | `-h, --help` | 显示帮助 |
 | `--version` | 显示版本号 |
 
@@ -504,5 +518,6 @@ rbump 会校验清单文件路径不超出项目根目录，防止配置文件�
 | `rbump patch`（单位置类型参数） | 会被误判为包名 | 自动识别为类型，操作 default 包 |
 | dry-run 脏工作区 | 阻断 | 仅警告（只读操作不落盘） |
 | 发布依赖 | 需 Node 生态 | 仅系统 git + 显式发布命令 |
+| 输出语言 | 仅中文 | 中英双语，按配置 / `--lang` / 系统语言自动切换（CHANGELOG 标题同步） |
 
 更完整的行为规格、模块划分、测试与里程碑见 [DEVELOPMENT.md](./DEVELOPMENT.md)。

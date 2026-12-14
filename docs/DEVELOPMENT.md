@@ -49,11 +49,15 @@
 ```
 rbump/
 ├── Cargo.toml
-├── README.md                  # 安装/使用/构建说明（中文三段）
+├── README.md                  # 安装/使用/构建说明（中文，默认）
+├── README.en.md               # 英文版 README（与中文互链）
 ├── docs/
 │   └── DEVELOPMENT.md         # 本文档
 ├── src/
 │   ├── main.rs                # 入口：模式分发（config / path / rust）
+│   ├── i18n/
+│   │   ├── mod.rs             # 语言检测链、全局状态、tr! 模板宏
+│   │   └── messages.rs        # 中英消息表（宏并排定义，单一数据源）
 │   ├── cli/
 │   │   ├── mod.rs
 │   │   ├── args.rs            # clap 定义 + help 文本（对齐原 showHelp）
@@ -87,8 +91,9 @@ rbump/
 1. **`trait VersionProvider`**：`type/get_package_info/update_version/default_tag_format` 四方法，Node 与 Rust 两实现——与原 `IVersionProvider` 一一对应，未来扩展 Go.mod 等只加实现不改核心。
 2. **Cargo.toml 用 `toml_edit` 写回**：保留注释/空行/格式（原实现为正则替换，Rust 版借机加固，行为兼容：只改 `[package] version`）。
 3. **package.json 写回用 `serde_json::to_string_pretty`（2 空格）**：与原 `JSON.stringify(parsed, null, 2)` 一致。
-4. **日志前缀 `[rbump]` 风格 + emoji**，`--verbose` 开 debug 级；沿用原中文输出文案，便于用户无感切换。
+4. **日志前缀 `[rbump]` 风格 + emoji**，`--verbose` 开 debug 级；用户可见文案全部走 i18n 消息表，中英双语随语言切换。
 5. **同步实现**：全流程串行，无需 tokio/async——减少依赖与复杂度。
+6. **语言在 CLI 入口统一决策**：库层不读环境变量、默认中文，直接调用 `VersionManager` 等的上游行为保持向后兼容；`--lang` / 配置文件 `language` / `RBUMP_LANG` / 系统检测只在 `parse_cli()` 汇合后注入全局状态。
 
 ## 4. 配置文件规范
 
@@ -105,6 +110,7 @@ rbump/
 
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
+| `language` | string? | 自动检测 | 顶层字段：`zh` 中文 / `en` 英文，优先级最高（含 `--help`）；非法值忽略 |
 | `packagePaths` | `map<string,string>` | `{default:"package.json"}` | 包名 → 版本文件路径 |
 | `defaults.releaseType` | enum | `patch` | 默认升级类型 |
 | `defaults.dryRun` | bool | false | |
@@ -125,6 +131,8 @@ rbump/
 `.rbump.config.toml`：
 
 ```toml
+language = "zh"   # 可选：输出语言，优先级最高
+
 [packagePaths]
 default = "package.json"
 components = "packages/components/package.json"
@@ -149,6 +157,7 @@ command = "pnpm publish --access public --no-git-checks"
 `.rbump.config.yaml`（等价）：
 
 ```yaml
+language: zh   # 可选：输出语言，优先级最高
 packagePaths:
   default: package.json
   components: packages/components/package.json
@@ -182,7 +191,10 @@ rbump [package|path] [type] [options]
 | `--custom <ver>` | — | 指定版本号 |
 | `--show-config` / `-c` | — | 打印当前合并后配置 |
 | `--rust` / `-r` | — | Rust 项目模式（操作 Cargo.toml） |
+| `--lang <LANG>` / `-l` / `-L` | `-l`、`-L` | 输出语言 `zh` / `en`（`-l` 为 `-L` 的可见别名） |
 | `--version` / `-V`、`--help` / `-h` | — | 版本 / 帮助 |
+
+语言按以下优先级确定（高 → 低）：配置文件顶层 `language` > `--lang` > `RBUMP_LANG` > 系统信号（POSIX locale 变量 + 系统区域 + Linux `/etc/locale.conf`，任一含 `zh` 即中文）> 默认英文。细节见 `src/i18n/mod.rs` 的 `detect_with()`。
 
 `type` 枚举：`major, minor, patch, pre-patch, pre-minor, pre-major, next, as-is, conventional`。
 
@@ -237,8 +249,8 @@ rbump [package|path] [type] [options]
 
 - 格式检测：`## [x.y.z]` → keepachangelog；`# Changelog` 或 `## x.y` → conventional；否则 unknown（新建时写 `# Changelog` 头）；
 - commit 解析：`^(\w+)(\(...\))?` → type/scope；scope 为空时按文件首级目录推断（src/lib→core, dist→build, docs→docs, test/tests/__tests__→tests, examples→examples, .github→ci, scripts→scripts，否则目录名）；
-- emoji/type 映射：feat🚀 fix🩹 perf🔥 refactor♻️ docs📝 style💄 chore🔧 build📦 ci👷 test✅ revert⏪ breaking💥；中文标签：新增/修复/优化/重构/文档/格式/工具/构建/CI/测试/回退/破坏；分组标题：新增功能/修复 Bug/性能优化/…；组排序按 TYPE_ORDER；
-- 行格式：`- [short7](url) 中文(scope): message-without-type (files…)`；
+- emoji/type 映射：feat🚀 fix🩹 perf🔥 refactor♻️ docs📝 style💄 chore🔧 build📦 ci👷 test✅ revert⏪ breaking💥；短标签与分组标题走 i18n 消息表（中文：新增/修复/…、新增功能/修复 Bug/…；英文：Added/Fixed/…、Features/Bug Fixes/…），**写入 CHANGELOG 的标题跟随当前语言**；组排序按 TYPE_ORDER；
+- 行格式：`- [short7](url) 本地化标签(scope): message-without-type (files…)`；
 - 标题：keepachangelog `## [ver] - YYYY-MM-DD`；conventional `## {name} v{ver} (date)`；插入位置：优先第一个版本条目标题（`^## \[ver\]` 或 `^## ver`）之前；无版本条目但有主标题（`^# `）时插到主标题首行之后；都没有则追加末尾（保留 `# Changelog` 主标题在文件开头）。
 
 ### 6.5 安全（对齐 security.ts）
@@ -255,7 +267,7 @@ rbump [package|path] [type] [options]
 | 参数/配置错误、路径不存在、版本已存在、git 失败等 | 1 |
 | 批量更新部分包失败（交互批量；已成功的包仍会统一提交） | 1 |
 
-复用原"友好错误提示"映射表（版本已存在→建议 `git tag -d`、E401→`npm login`、冲突→解决后重试…），中文输出。
+复用原"友好错误提示"映射表（版本已存在→建议 `git tag -d`、E401→`npm login`、冲突→解决后重试…），message/solution 走 i18n 消息表中英双语输出。错误分类不再依赖展示文案的子串匹配，而是 `classify()` 对中英文关键字双向识别（Kind enum），`extract_version()` 用 semver 数字扫描兼容中英文错误文本。
 
 ## 8. 测试计划
 
