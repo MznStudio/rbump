@@ -198,6 +198,22 @@ push = false
     }
 
     #[test]
+    fn test_peek_language_no_config_file() {
+        // 完全无配置文件：预读应安全返回 None，不报错、不误判为某种语言。
+        let dir = std::env::temp_dir().join(format!("rbump-cfg-absent-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(peek_language(&dir), None);
+        // 默认配置的 language 也是 None（回落自动检测）
+        assert!(load_config(&dir).unwrap().language.is_none());
+
+        // 目录本身不存在时同样安全返回 None
+        let missing = dir.join("no-such-dir");
+        assert_eq!(peek_language(&missing), None);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn test_default_config() {
         let dir = std::env::temp_dir().join(format!("rbump-cfg-none-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
