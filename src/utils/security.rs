@@ -18,7 +18,15 @@ pub fn validate_command(cmd: &str) -> bool {
         "yarn publish",
         "bun publish",
     ];
-    if !allowed_starts.iter().any(|s| trimmed.starts_with(s)) {
+    // 前缀后必须紧跟字符串结束或空白字符，否则 `cargo publishx` / `npm publishfoo`
+    // 这类拼接命令会绕过白名单。
+    let has_valid_prefix = allowed_starts.iter().any(|s| {
+        trimmed
+            .strip_prefix(s)
+            .map(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+            .unwrap_or(false)
+    });
+    if !has_valid_prefix {
         return false;
     }
     // 拒绝命令注入字符
@@ -42,6 +50,18 @@ mod tests {
         assert!(!validate_command("cargo publish; rm -rf /"));
         assert!(!validate_command("cargo publish && echo hacked"));
         assert!(!validate_command("cargo publish `evil`"));
+    }
+
+    /// 前缀匹配必须有词边界，cargo publishx / npm publishfoo 不应被当作合法发布命令（P3）。
+    #[test]
+    fn test_validate_command_prefix_boundary() {
+        assert!(!validate_command("cargo publishx"), "cargo publishx 不应通过");
+        assert!(!validate_command("npm publishfoo"), "npm publishfoo 不应通过");
+        assert!(!validate_command("pnpm publish--access"), "参数前缺空白不应通过");
+        // 合法命令仍须通过：精确匹配，以及空白后跟参数
+        assert!(validate_command("cargo publish"));
+        assert!(validate_command("cargo publish --dry-run"));
+        assert!(validate_command("pnpm publish --access public --no-git-checks"));
     }
 
     #[test]
